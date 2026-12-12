@@ -111,16 +111,30 @@ class LocalSocket(unittest.TestCase):
         packet = dict(action="show", item="x", weight=60, margin=42, seconds=2, corner="top-left", monitor=None)
         self.assertTrue(valid(packet))
         for change in (dict(action="read-clipboard"), dict(margin=-1), dict(seconds=True),
-                       dict(seconds=2000), dict(monitor=4), dict(weight=None), dict(error="a\x00")):
+                       dict(seconds=2000), dict(monitor=4), dict(weight=None), dict(error="a\x00"),
+                       dict(thumb_buttons="true"), dict(thumb_buttons=1)):
             self.assertFalse(valid({**packet, **change}))
         self.assertFalse(valid([]))
 
 
 class InGameShortcut(unittest.TestCase):
+    def test_card_shows_correct_save_buttons_per_check(self):
+        from lens.overlay import Overlay, save_hint
+        view = Overlay.__new__(Overlay)
+        view.settings = {}
+        view.configure({"thumb_buttons": True, "item": "never retained"})
+        self.assertEqual(view.settings, {})
+        self.assertIn("Mouse Forward", save_hint(["Helmet"], view.thumb_buttons))
+        hint = save_hint(["Ring 1", "Ring 2"], view.thumb_buttons)
+        self.assertIn("Ring 1   Mouse Forward", hint)
+        self.assertIn("Ring 2   Shift+Forward", hint)
+        view.configure({})
+        self.assertIn("Super+F4", save_hint(["Helmet"], view.thumb_buttons))
+
     def test_confirm_focus_before_reading(self):
         from lens.cli import run, parser
         steam = "steam_app_2694490"
-        args = parser().parse_args(["show", "--poe-copy"])
+        args = parser().parse_args(["show", "--poe-copy", "--thumb-buttons"])
         with patch("lens.cli.subprocess.check_output") as focus, patch("lens.cli.clipboard") as read, \
                 patch("lens.session.dispatch") as send, patch("lens.cli.time.sleep"):
             for response in [b"{}", b"[]", b"invalid", b'{"class":"terminal"}',
@@ -138,6 +152,7 @@ class InGameShortcut(unittest.TestCase):
             read.assert_called_once_with()
             self.assertEqual(send.call_args.args[1]["item"], parse_item(RING))
             self.assertTrue(send.call_args.args[1]["can_save"])
+            self.assertTrue(send.call_args.args[1]["thumb_buttons"])
 
     def test_save_action_never_pastes(self):
         from lens.cli import run, parser

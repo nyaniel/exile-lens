@@ -10,7 +10,7 @@
       python = pkgs.python3.withPackages (p: [ p.pygobject3 p.pycairo ]);
       lens = pkgs.stdenv.mkDerivation {
         pname = "exile-lens";
-        version = "0.2.0";
+        version = "0.2.1";
         src = lib.fileset.toSource {
           root = ./.;
           fileset = lib.fileset.unions [

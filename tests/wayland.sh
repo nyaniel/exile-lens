@@ -51,7 +51,7 @@ mkdir -p "$XDG_CONFIG_HOME/exile-lens"
 build="$XDG_CONFIG_HOME/exile-lens/build.xml"
 sed 's/<Build level=/<Build exileLensGuide="true" level=/' tests/fixtures/spark.xml > "$build"
 trace="$runtime/trace"
-WAYLAND_DEBUG=client "$app" show --build "$build" --corner top-right --monitor HEADLESS-2 --seconds 18 2>"$trace" &
+WAYLAND_DEBUG=client "$app" show --thumb-buttons --build "$build" --corner top-right --monitor HEADLESS-2 --seconds 18 2>"$trace" &
 lens=$!
 # There are two maps on a cold start, the loading message and the result.
 for i in {1..150}; do

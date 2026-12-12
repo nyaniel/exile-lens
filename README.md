@@ -2,15 +2,17 @@
 
 An offline Wayland overlay for Path of Exile 2 **1.0**. Compare an item with your equipped gear in the current build, including both ring slots. See the effect on damage, survival and requirements while the game keeps focus. Rank offers you found yourself by improvement per currency unit.
 
-**In Steam PoE2 on Hyprland** hover identified gear and press **Ctrl+C** once. The game gets your normal copy shortcut. Exile Lens reads the clipboard once and shows a six-second comparison. Check the item name since a failed game copy can leave a previous item on the clipboard. **Super+F3** dismisses the card. **Super+F2** manually checks the clipboard from any window.
+**Hover an identified drop and tap Mouse Back.** In Steam PoE2 on Hyprland, the rear thumb button makes one Ctrl+C copy. Exile Lens reads the clipboard once and compares the item. The card clears itself after six seconds or the next check. You can move straight to the next drop. If copying fails, the previous item can still be on the clipboard.
 
 ### Tell the overlay what you wear
 
 If you use an Exile Lens guide draft, do this once for each equipped item and again when you change it.
 
-1. Hover the **equipped** item and press **Ctrl+C**.
-2. Check the card's item name. Press **Super+F4** while it is visible to save it as worn. The card confirms the slot. If two slots are shown, **Super+F4** saves the first and **Super+Shift+F4** the second. Use those for Ring 1 and Ring 2.
-3. Hover a **drop** and press **Ctrl+C**. The card shows the saved item's name, an upgrade verdict, damage, effective HP and the main trade-offs. A normal comparison never changes the saved gear.
+1. Hover your **equipped** item and tap **Mouse Back**.
+2. Once the card shows the right item, tap **Mouse Forward** to save it as worn. When two slots are shown, use **Shift+Forward** for the second one, such as Ring 2.
+3. For **drops**, tap **Back** alone. The card shows the saved item's name, an upgrade verdict, damage, effective HP and the main trade-offs. Comparing never changes the saved gear.
+
+Keyboard controls still work. **Ctrl+C** compares in PoE2. **Super+F4** saves the visible item and **Super+Shift+F4** saves it in the second slot. **Super+F3** dismisses the card. **Super+F2** manually checks the clipboard from any window.
 
 **Guide only** means this slot still has a placeholder or no saved item. **Worn** uses your saved item. Other equipment, skills, passives and character level still come from the draft. **PoB** uses the active equipment in your own PoB2 export. Only the default Exile Lens draft permits saving through the overlay. Saving a snapshot changes no game state.
 
@@ -75,9 +77,11 @@ exile-lens record "Ring 1" --item left-ring.txt
 
 Check for conflicts with `hyprctl binds` and back up your user configuration. On Omarchy, paste the [Hyprland Lua bindings](packaging/hyprland.lua) into `~/.config/hypr/bindings.lua`. Replace any earlier Exile Lens block. On plain Hyprland, add the same block to your Lua config. For a Nix installation change the `local lens` line to `local lens = "exile-lens"` if the program is on PATH.
 
-The copy shortcut only starts a check when both the current and initial window class match Steam PoE2 (`steam_app_2694490`). It passes the physical key through. The CLI briefly waits for Proton to offer the text, then asks `hyprctl` to confirm the game is still focused before requesting it. No clipboard monitoring or retries. If you use a different launcher, manually copy the item and press **Super+F2**.
+The mouse shortcuts take over Back and Forward (`mouse:275` and `mouse:276`) only while Steam PoE2 has focus. If you use those buttons for skills, set `local thumb_buttons = false` in the block. Back sends one Ctrl+C chord to the focused window. Forward saves from the displayed card and sends nothing to the game. Physical Ctrl+C passes through as usual.
 
-Reload with `hyprctl reload` and check `hyprctl configerrors`. Keep these as normal non-repeating binds. Never bind a timer, clipboard watcher or input macro to `show`.
+The game-specific shortcuts require matching current and initial window classes (`steam_app_2694490`). The CLI briefly waits for Proton to offer the text, then asks `hyprctl` to confirm the game is still focused before requesting it. No clipboard monitoring or retries. If you use a different launcher, manually copy the item and press **Super+F2**.
+
+Reload with `hyprctl reload` and check `hyprctl configerrors`. Keep these as normal non-repeating binds. Never trigger a check from hover movement, a timer or a clipboard watcher.
 
 - Position the card with `show --monitor DP-1 --corner top-left --margin 42 --seconds 6`. Use `hyprctl monitors` for connector names. Margins are logical pixels. With no match the compositor chooses the output. Top-left keeps the inventory side free.
 - The overlay uses a nonexclusive OVERLAY layer with no keyboard interaction and an empty pointer region. No window rules, XWayland privileges or keyboard hooks. The Cairo renderer needs no GPU-specific adjustments. Exclusive compositor policies or gamescope sessions may change visibility. Run the bind in the outer Hyprland session.

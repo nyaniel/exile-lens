@@ -23,7 +23,7 @@ def valid(packet):
         return set(packet) == {"action", "second"} and type(packet["second"]) is bool
     if packet.get("action") != "show":
         return packet.get("action") in ("warm", "dismiss", "stop")
-    if type(packet.get("can_save", False)) is not bool:
+    if any(type(packet.get(flag, False)) is not bool for flag in ("can_save", "thumb_buttons")):
         return False
     for key, minimum, maximum in (("seconds", 1, 60), ("margin", 0, 500), ("weight", 0, 100)):
         if type(packet.get(key)) is not int or not minimum <= packet[key] <= maximum:

@@ -1,3 +1,8 @@
+# Exile Lens 0.2.1 · 2026-12-12
+
+- Tap Mouse Back to compare hovered gear in Steam PoE2. Hyprland sends one Ctrl+C chord for that press. The side buttons return to normal on focus loss.
+- Tap Mouse Forward to save the visible item or Shift+Forward for the second slot. The card shows the active controls. Keyboard shortcuts remain available.
+
 # Exile Lens 0.2.0 · 2026-12-12
 
 - Added single-press Steam PoE2 comparisons on Hyprland. Ctrl+C passes through, with a second focus check before the single clipboard request.

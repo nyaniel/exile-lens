@@ -22,6 +22,13 @@ window.lens { background: transparent; color: #f5f3ed; font: 15px sans-serif; }
 """
 
 
+def save_hint(slots, thumb_buttons):
+    first, second = ("Mouse Forward", "Shift+Forward") if thumb_buttons else ("Super+F4", "Super+Shift+F4")
+    if len(slots) == 1:
+        return f"{first}   Save as worn  ·  {slots[0]}"
+    return f"Save   ·   {slots[0]}   {first}      ·      {slots[1]}   {second}"
+
+
 class Overlay:
     def __init__(self):
         os.environ["GDK_BACKEND"] = "wayland"
@@ -55,6 +62,7 @@ class Overlay:
     def configure(self, msg):
         # Retain layout only, never a clipboard payload.
         self.settings = {key: msg[key] for key in self.settings}
+        self.thumb_buttons = msg.get("thumb_buttons", False)
 
     def hide(self):
         if self.timer:
@@ -151,11 +159,7 @@ class Overlay:
             self.card.append(self.label("!   " + issue, "warn", width=50))
         self.card.append(self.gtk.Separator(css_classes=["rule"]))
         if slots:
-            if len(slots) == 1:
-                hint = f"Super+F4   Save as worn  ·  {slots[0]}"
-            else:
-                hint = f"{slots[0]}   Super+F4      ·      {slots[1]}   Super+Shift+F4"
-            self.card.append(self.label(hint, "hint"))
+            self.card.append(self.label(save_hint(slots, self.thumb_buttons), "hint"))
         context = f"Lv {info['level']}  ·  {info['skill']}  ·  Set {info['weaponSet']}"
         self.line(self.label(context, "muted", width=32),
                   self.label("Guide estimate" if info["guide"] else "PoB2", "muted", 1))

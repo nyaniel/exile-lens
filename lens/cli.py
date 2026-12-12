@@ -22,7 +22,7 @@ def amount(value):
 def parser():
     p = argparse.ArgumentParser(prog="exile-lens", description="Offline PoB2 gear comparisons for Wayland.",
                                 epilog="Unaffiliated with Grinding Gear Games. GPLv3 with terms in NOTICE.md.")
-    p.add_argument("--version", action="version", version=f"Exile Lens 0.2.0 · PoB2 {ENGINE_REV[:12]}")
+    p.add_argument("--version", action="version", version=f"Exile Lens 0.2.1 · PoB2 {ENGINE_REV[:12]}")
     commands = p.add_subparsers(dest="action", required=True)
     default = default_build()
     for action, help_text in [
@@ -47,7 +47,9 @@ def parser():
             source = cmd.add_mutually_exclusive_group()
             source.add_argument("--item", metavar="FILE", help="Show a test item without using the clipboard.")
             source.add_argument("--poe-copy", action="store_true",
-                                help="Hyprland Ctrl+C passthrough. Only read if Steam PoE2 is still focused.")
+                                help="Only read after a manual copy if Steam PoE2 is still focused.")
+            cmd.add_argument("--thumb-buttons", action="store_true",
+                             help="Show the Hyprland mouse save shortcuts on the card.")
             cmd.add_argument("--monitor", help="Output connector such as DP-1 (default compositor choice).")
             cmd.add_argument("--corner", choices=["top-left", "top-right", "bottom-left", "bottom-right"],
                              default="top-left")
@@ -89,8 +91,7 @@ def item_file(path):
 
 
 def poe_focused():
-    # The non-consuming bind fires as the physical key reaches the game. Give
-    # Proton time to offer the text, then fail closed if focus has moved.
+    # Give Proton time to offer the text, then fail closed if focus has moved.
     time.sleep(0.075)
     try:
         raw = subprocess.check_output(["hyprctl", "-j", "activewindow"], timeout=0.5,
@@ -184,7 +185,8 @@ def run(args):
             if args.poe_copy and not poe_focused():
                 return
             msg.update(weight=args.damage_weight, monitor=args.monitor, corner=args.corner,
-                       seconds=args.seconds, margin=args.margin, can_save=args.item is None)
+                       seconds=args.seconds, margin=args.margin, can_save=args.item is None,
+                       thumb_buttons=args.thumb_buttons)
             try:
                 msg["item"] = item_file(args.item) if args.item else clipboard()
             except Problem as e:
