@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Only the disposable nested compositor receives the synthetic clipboard.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+app=${1:-./exile-lens}
+runtime=$(mktemp -d)
+export XDG_RUNTIME_DIR=$runtime
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE
+export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman XDG_CURRENT_DESKTOP=sway
+cat > "$runtime/config" <<'CONF'
+output HEADLESS-1 mode 1024x768 pos 0 0
+output HEADLESS-2 mode 1920x1080 pos 1024 0 scale 1.5
+default_border none
+CONF
+sway -c "$runtime/config" >"$runtime/compositor.log" 2>&1 &
+pid=$!
+cleanup() {
+    if [[ -n ${lens:-} ]]; then kill "$lens" 2>/dev/null || true; fi
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    rm -rf -- "$runtime"
+}
+trap cleanup EXIT
+for i in {1..60}; do
+    sockets=("$runtime"/sway-ipc.*.sock)
+    [[ -S "$runtime/wayland-1" && -S ${sockets[0]} ]] && break
+    sleep .1
+done
+export WAYLAND_DISPLAY=wayland-1 SWAYSOCK=${sockets[0]}
+[[ -S "$runtime/$WAYLAND_DISPLAY" && -S "$SWAYSOCK" ]]
+swaymsg -t get_outputs | jq -e 'any(.[]; .name=="HEADLESS-2" and .scale==1.5)' >/dev/null
+swaymsg 'focus output HEADLESS-2' >/dev/null
+foot --config=/dev/null --title=FullscreenFixture sleep 40 >"$runtime/foot.log" 2>&1 &
+sleep .6
+swaymsg 'fullscreen enable' >/dev/null
+focused() {
+    swaymsg -t get_tree | jq -er '..|objects|select(.focused==true and .fullscreen_mode==1)|.id'
+}
+window=$(focused)
+wl-copy --type text/plain < tests/fixtures/ring.txt
+build=tests/fixtures/spark.xml
+trace="$runtime/trace"
+WAYLAND_DEBUG=client "$app" show --build "$build" --corner top-right --monitor HEADLESS-2 --seconds 18 2>"$trace" &
+lens=$!
+# There are two maps on a cold start, the loading message and the result.
+for i in {1..150}; do
+    [[ $(grep -c 'set_margin(42, 42, 0, 0)' "$trace" || true) -ge 2 ]] && break
+    kill -0 "$lens" || { tail "$trace"; exit 1; }
+    sleep .1
+done
+[[ $(grep -c 'set_margin(42, 42, 0, 0)' "$trace") -ge 2 ]]
+[[ $(focused) == "$window" ]]
+wl-paste -n | cmp tests/fixtures/ring.txt -
+"$app" dismiss --build "$build"
+"$app" show --build "$build" --item tests/fixtures/bow.txt --corner bottom-left --monitor HEADLESS-1 --seconds 1
+sleep 1.6
+[[ $(focused) == "$window" ]]
+"$app" stop --build "$build"
+wait "$lens"
+lens=
+grep -q 'get_layer_surface(.*3, "exile-lens")' "$trace"
+grep -q 'set_keyboard_interactivity(0)' "$trace"
+grep -q 'set_margin(0, 0, 42, 42)' "$trace"
+grep -q 'set_input_region(wl_region' "$trace"
+! grep -Eq 'Traceback|CRITICAL|set_keyboard_interactivity\([12]\)' "$trace" || exit 1
+echo "PASS · private Wayland clipboard, fullscreen focus, two outputs, layer and input policy"

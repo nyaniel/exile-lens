@@ -1,0 +1,163 @@
+"""Keep the engine hot for a short play session. No clipboard access here."""
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import socket
+import stat
+
+from .engine import Engine, Problem, parse_item
+from .evaluate import assess
+
+IDLE_SECONDS = 300
+MAX_PACKET = 40 * 1024
+
+
+def valid(packet):
+    if not isinstance(packet, dict):
+        return False
+    if packet.get("action") != "show":
+        return packet.get("action") in ("warm", "dismiss", "stop")
+    for key, minimum, maximum in (("seconds", 1, 60), ("margin", 0, 500), ("weight", 0, 100)):
+        if type(packet.get(key)) is not int or not minimum <= packet[key] <= maximum:
+            return False
+    if packet.get("corner") not in ("top-left", "top-right", "bottom-left", "bottom-right"):
+        return False
+    if "monitor" not in packet:
+        return False
+    for key, limit in (("monitor", 128), ("error", 256)):
+        value = packet.get(key)
+        if value is not None and (not isinstance(value, str) or not value.isprintable() or len(value) > limit):
+            return False
+    return bool(packet.get("error")) or isinstance(packet.get("item"), str)
+
+
+def address(build):
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", ""))
+    if not runtime.is_absolute() or not os.environ.get("WAYLAND_DISPLAY"):
+        raise Problem("Run the overlay inside your Wayland session.")
+    info = runtime.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise Problem("XDG_RUNTIME_DIR must be private to your user.")
+    key = os.environ["WAYLAND_DISPLAY"] + "\0" + str(build.absolute())
+    return runtime / ("exile-lens-" + hashlib.sha256(os.fsencode(key)).hexdigest()[:16] + ".sock")
+
+
+def dispatch(build, message):
+    path = address(build)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(0.3)
+        # Serialize bind and stale socket recovery, but never block on another
+        # user's runtime directory or unlink a non-socket.
+        lock = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                sock.sendto(json.dumps(message, ensure_ascii=False).encode(), str(path))
+                return
+            except ConnectionRefusedError:
+                if not stat.S_ISSOCK(path.lstat().st_mode):
+                    raise Problem("Unexpected file at the overlay socket.")
+                path.unlink()
+            except FileNotFoundError:
+                pass
+            if message["action"] in ("stop", "dismiss"):
+                return
+            sock.bind(str(path))
+            os.chmod(path, 0o600)
+            sock.setblocking(False)
+        finally:
+            os.close(lock)
+        try:
+            from .overlay import Overlay
+            session = Session(Engine(build), Overlay())
+            session.run(sock, message)
+        finally:
+            path.unlink(missing_ok=True)
+
+
+class Session:
+    def __init__(self, engine, view):
+        self.engine = engine
+        self.view = view
+        self.glib = view.glib
+        self.loop = self.glib.MainLoop()
+        self.generation = 0
+        self.expiry = self.loading = None
+        self.pending = None
+        self.executor = ThreadPoolExecutor(max_workers=1)
+
+    def run(self, sock, first):
+        def receive(*_):
+            try:
+                raw = sock.recv(MAX_PACKET + 1)
+                if len(raw) <= MAX_PACKET:
+                    self.submit(json.loads(raw))
+            except (ValueError, AttributeError, TypeError, KeyError, RecursionError, BlockingIOError):
+                pass
+            return True
+
+        self.glib.io_add_watch(sock.fileno(), self.glib.PRIORITY_DEFAULT, self.glib.IO_IN, receive)
+        try:
+            self.submit(first.copy())
+            first.clear()
+            self.loop.run()
+        finally:
+            self.executor.shutdown(wait=True, cancel_futures=True)
+            self.engine.close()
+
+    def submit(self, packet):
+        if not valid(packet):
+            return
+        action = packet["action"]
+        self.generation += 1
+        for timer in [self.expiry, self.loading]:
+            if timer:
+                self.glib.source_remove(timer)
+        self.loading = None
+        if self.pending:
+            self.pending.cancel()
+        self.view.hide()
+        if action == "stop":
+            self.loop.quit()
+            return
+        self.expiry = self.glib.timeout_add_seconds(IDLE_SECONDS, self.loop.quit)
+        if action == "dismiss":
+            return
+        gen = self.generation
+        if action == "show":
+            self.view.configure(packet)
+            if packet.get("error"):
+                self.view.message("Check item", packet["error"])
+                return
+            self.loading = self.glib.timeout_add(160, self.waiting)
+        self.pending = self.executor.submit(self.calculate, packet)
+        self.pending.add_done_callback(lambda future: self.glib.idle_add(self.finish, gen, future))
+
+    def waiting(self):
+        self.loading = None
+        self.view.message("Comparing gear", "Loading your build in Path of Building 2…")
+
+    def calculate(self, packet):
+        info = self.engine.load()
+        if packet["action"] == "show":
+            raw = parse_item(packet["item"].encode())
+            return info, assess(info, self.engine.compare(raw), packet["weight"])
+
+    def finish(self, generation, future):
+        if generation != self.generation:
+            return
+        if self.loading:
+            self.glib.source_remove(self.loading)
+            self.loading = None
+        try:
+            value = future.result()
+            if value:
+                self.view.result(*value)
+        except Problem as e:
+            self.view.message("Check build or item", str(e))
+        except Exception:
+            self.view.message("Comparison unavailable", "Check this item in PoB2.")
+        self.pending = None

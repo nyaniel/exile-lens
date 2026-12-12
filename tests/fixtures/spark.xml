@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" characterLevelAutoMode="false" className="Ranger" ascendClassName="None" mainSocketGroup="1" targetVersion="0_1" viewMode="TREE">
+    <PlayerStat stat="Life" value="999999"/>
+  </Build>
+  <Tree activeSpec="1">
+    <Spec ascendClassId="0" classId="2" classInternalId="2" masteryEffects="" nodes="50459" treeVersion="1_0">
+      <Sockets/>
+    </Spec>
+  </Tree>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Ember Knot
+Ruby Ring
+Item Level: 80
+Implicits: 1
++25% to Fire Resistance
++35 to maximum Life</Item>
+    <Item id="2">Rarity: RARE
+Dull Loop
+Iron Ring
+Item Level: 65
+Implicits: 0
++10 to maximum Life</Item>
+    <ItemSet id="1" title="Current" weaponSet="1">
+      <Slot name="Ring 1" itemId="1"/>
+      <Slot name="Ring 2" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" includeInFullDPS="true" mainActiveSkill="1" set1="true" set2="true" set3="true">
+        <Gem level="1" quality="0" enabled="true" gemId="Metadata/Items/Gems/SkillGemSpark" nameSpec="Spark" skillId="SparkPlayer" variantId="Spark"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+</PathOfBuilding2>

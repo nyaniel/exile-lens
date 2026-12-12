@@ -1,0 +1,13 @@
+Item Class: Rings
+Rarity: Rare
+Storm Coil
+Topaz Ring
+--------
+Requires: Level 32
+--------
+Item Level: 80
+--------
++25% to Lightning Resistance (implicit)
+--------
++80 to maximum Life
+30% increased Lightning Damage

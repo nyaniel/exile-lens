@@ -1,0 +1,11 @@
+Item Class: Quivers
+Rarity: Rare
+Gale Reach
+Fire Quiver
+--------
+Item Level: 24
+--------
+Adds 4 to 8 Fire Damage to Attacks (implicit)
+--------
+Adds 1 to 12 Lightning Damage to Attacks
+10% increased Attack Speed

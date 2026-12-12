@@ -1,0 +1,140 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+-- One export per process. Use the same calculator and slot predicates as
+-- ItemsTab:AddItemTooltip. Never change the equipped items between requests.
+package.path = "./?.lua;../runtime/lua/?.lua;../runtime/lua/?/init.lua"
+package.cpath = ""
+package.loadlib = nil
+package.preload.ffi = function() error("disabled") end
+os.execute, os.remove, os.rename, io.popen = nil, nil, nil, nil
+arg = { [0] = "HeadlessWrapper.lua" }
+print = function() end
+-- The SimpleGraphic launcher's #@ header isn't Lua source.
+function dofile(path)
+    local f = assert(io.open(path, "rb"))
+    local src = f:read("*a")
+    f:close()
+    return assert(loadstring(src:gsub("^#[^\n]*", ""), "@" .. path))()
+end
+local read = io.read
+io.read = function() end -- Do not prompt for Enter on a startup error.
+dofile("HeadlessWrapper.lua")
+io.read = read
+assert(build and not launch.promptMsg and latestTreeVersion == "1_0")
+local json = require("dkjson")
+local function reply(value)
+    io.stdout:write(json.encode(value), "\n")
+    io.stdout:flush()
+end
+
+local stats = {
+    "FullDPS", "CombinedDPS", "TotalDPS", "AverageHit", "TotalEHP", "Life",
+    "Mana", "EnergyShield", "Armour", "Evasion", "BlockChance", "MovementSpeedMod",
+    "SpiritUnreserved", "Spirit", "ManaUnreserved", "Str", "Dex", "Int",
+    "ReqStr", "ReqDex", "ReqInt", "PhysicalMaximumHitTaken"
+}
+for _, element in ipairs({"Fire", "Cold", "Lightning", "Chaos"}) do
+    for _, key in ipairs({element.."Resist", element.."ResistTotal",
+            "Missing"..element.."Resist", element.."MaximumHitTaken"}) do
+        table.insert(stats, key)
+    end
+end
+local function snapshot(output)
+    local values = { ChaosInoculation = output.ChaosInoculation or false }
+    for _, stat in ipairs(stats) do
+        local v = output[stat]
+        if type(v) == "number" and math.abs(v) < math.huge then values[stat] = v end
+    end
+    if output.Minion then
+        values.MinionDPS = output.Minion.CombinedDPS or output.Minion.TotalDPS
+    end
+    return values
+end
+
+local function partial(item)
+    for _, field in ipairs({"implicitModLines", "explicitModLines", "runeModLines", "enchantModLines"}) do
+        for _, line in ipairs(item[field] or {}) do
+            if line.extra and item:CheckModLineVariant(line) then return true end
+        end
+    end
+    return false
+end
+
+local calc, weaponSet
+local function loadExport(request)
+    loadBuildFromXML(request.xml, "Local export")
+    runCallback("OnFrame")
+    assert(not launch.promptMsg and build.targetVersion == liveTargetVersion)
+    assert(build.spec.treeVersion == latestTreeVersion)
+    local tab, env = build.itemsTab, build.calcsTab.mainEnv
+    weaponSet = env.weaponSet or tab.activeItemSet.weaponSet
+    tab:UpdateSockets()
+    for slot, id in pairs(request.equipped) do
+        assert(tab.slots[slot] and tab.slots[slot].selItemId == id and tab.items[id])
+    end
+    local base
+    calc, base = build.calcsTab:GetMiscCalculator()
+    local effect = env.player.mainSkill.activeEffect
+    return {
+        before = snapshot(base), skill = effect.grantedEffect.name,
+        level = build.characterLevel, weaponSet = weaponSet, tree = build.spec.treeVersion,
+        class = build.spec.curClassName, itemSet = tab.activeItemSetId, disabled = effect.statSet.skillFlags.disable or false
+    }
+end
+
+-- Ask PoB whether the off-hand still fits under this new main hand. A
+-- shadow lookup keeps the export intact even when a keystone changes the rule.
+local function dropsOffhand(tab, name, item)
+    if not name:match("^Weapon 1") then return false end
+    local off = name:gsub("^Weapon 1", "Weapon 2")
+    local current = tab.items[tab.slots[off].selItemId]
+    if not current then return false end
+    local view = setmetatable({items = setmetatable({[-1] = item}, {__index = tab.items})},
+                              {__index = tab})
+    return not tab.IsItemValidForSlot(view, current, off, {[name] = {selItemId = -1}})
+end
+
+local function evaluate(raw)
+    local tab = build.itemsTab
+    local item = new("Item"):Item(raw)
+    if not item.base then return { error = "unknown" } end
+    -- These have a separate activation model in PoB, not a normal replacement.
+    if item.type == "Charm" or item.type == "Flask" or item.base.subType == "Charm" then
+        return { error = "unsupported" }
+    end
+    local slots, matching = {}, {}
+    for name, slot in pairs(tab.slots) do
+        if not slot.inactive and (not slot.weaponSet or slot.weaponSet == weaponSet)
+                and (slot.weaponSet or slot.shown()) and tab:IsItemValidForSlot(item, name) then
+            table.insert(slots, name)
+            local equipped = tab.items[slot.selItemId]
+            if item.limit and (item.rarity == "UNIQUE" or item.rarity == "RELIC")
+                    and equipped and equipped.name == item.name then
+                table.insert(matching, name)
+            end
+        end
+    end
+    if #matching > 0 and #matching >= item.limit then slots = matching end
+    if #slots == 0 then return { error = "slot" } end
+    table.sort(slots)
+    local swaps = {}
+    for _, name in ipairs(slots) do
+        local current = tab.items[tab.slots[name].selItemId]
+        local output = calc({ repSlotName = name, repItem = item }, true)
+        table.insert(swaps, {
+            slot = name, replacing = current and current.name or "Empty",
+            after = snapshot(output), dropsOffhand = dropsOffhand(tab, name, item),
+            partial = partial(item) or (current and partial(current)) or false
+        })
+    end
+    return { name = item.name, requiredLevel = item.requirements.level or 0,
+             classRestriction = item.classRestriction, swaps = swaps }
+end
+
+local ok, info = pcall(function() return loadExport(json.decode(read("*l"))) end)
+if not ok then reply({ error = "build" }); return end
+reply(info)
+for line in io.lines() do
+    local success, result = pcall(function() return evaluate(json.decode(line).item) end)
+    if not success then reply({ error = "calculation" }); return end
+    reply(result)
+end

@@ -1,0 +1,116 @@
+import base64
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+import zlib
+
+from lens.engine import BUILD_LIMIT, ITEM_LIMIT, Problem, clipboard, parse_build, parse_item
+from lens.evaluate import assess, rank
+from lens.planner import balance, variant
+
+DATA = Path(__file__).parent / "fixtures"
+XML = (DATA / "spark.xml").read_bytes()
+RING = (DATA / "ring.txt").read_bytes()
+
+
+class Validation(unittest.TestCase):
+    def test_code_matches_xml(self):
+        code = base64.urlsafe_b64encode(zlib.compress(XML)).rstrip(b"=")
+        self.assertEqual(parse_build(code), parse_build(XML))
+
+    def test_bad_exports(self):
+        bomb = base64.urlsafe_b64encode(zlib.compress(b"x" * (BUILD_LIMIT + 1)))
+        for bad in [b"<PathOfBuilding/>", XML.replace(b"1_0", b"0_5"),
+                    XML.replace(b"1_0", b"../"), XML.replace(b'itemId="1"', b'itemId="bad"'),
+                    b"<!DOCTYPE foo>" + XML, b"http://example.com", bomb, XML[:-8]]:
+            with self.subTest(size=len(bad)), self.assertRaises(Problem):
+                parse_build(bad)
+
+    def test_reject_non_items(self):
+        for text in [b"secret", b"a" * (ITEM_LIMIT+1), RING+b"Unidentified\n", RING+b"\x00",
+                     RING+b"\xff", RING+RING, RING+b"\x1b[0m"]:
+            with self.assertRaises(Problem) as err:
+                parse_item(text)
+            self.assertNotIn("secret", str(err.exception))
+
+    def test_crlf(self):
+        self.assertEqual(parse_item(RING.replace(b"\n", b"\r\n")), parse_item(RING))
+
+    def test_clipboard_once_even_on_error(self):
+        for raw in (RING, b"secret"):
+            with patch("lens.engine.subprocess.Popen") as popen:
+                proc = popen.return_value.__enter__.return_value
+                proc.stdout = io.BytesIO(raw)
+                proc.wait.return_value = 0
+                proc.poll.return_value = 0
+                if raw == RING:
+                    self.assertEqual(clipboard(), parse_item(raw))
+                else:
+                    with self.assertRaises(Problem):
+                        clipboard()
+                popen.assert_called_once()
+                self.assertEqual(popen.call_args.args[0][1:], ["--no-newline", "--type", "text"])
+
+    def test_zip_is_never_extracted(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "test.zip")
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("../evil.build", json.dumps({"skills": []}))
+                z.writestr("second.build", json.dumps({"passives": []}))
+            self.assertEqual(variant(path, 2), {"passives": []})
+            self.assertEqual(variant(path, 1), {"skills": []})
+            with self.assertRaises(Problem):
+                variant(path, 3)
+            self.assertFalse(Path(d, "evil.build").exists())
+
+    def test_attribute_budget(self):
+        xml = b'<PathOfBuilding2><Tree><Spec><Overrides><AttributeOverride dexNodes="1,2,3"/></Overrides></Spec></Tree></PathOfBuilding2>'
+        result = balance(xml, dict(Dex=22, ReqDex=15, Str=10, Int=7, ReqInt=14), "dex")
+        self.assertIn(b'dexNodes="2,3"', result)
+        self.assertIn(b'intNodes="1"', result)
+
+
+class Decisions(unittest.TestCase):
+    def setUp(self):
+        self.base = dict(FullDPS=100, CombinedDPS=200, TotalEHP=200, FireResist=80,
+                         ChaosResist=20, Str=15, ReqStr=10, MovementSpeedMod=1.2)
+        self.info = {"before": self.base, "class": "Ranger", "level": 10, "disabled": False}
+
+    def result(self, **mod):
+        swap = dict(slot="Ring 1", partial=False, after={**self.base, "FullDPS": 130, **mod})
+        return assess(self.info, dict(requiredLevel=5, name="Test", swaps=[swap]))
+
+    def test_cautions(self):
+        for mod in [dict(FireResist=79), dict(ReqStr=17), dict(SpiritUnreserved=-1),
+                    dict(MovementSpeedMod=1.1), dict(TotalEHP=180), dict(FullDPS=0)]:
+            self.assertEqual(self.result(**mod)["choices"][0]["verdict"], "Review")
+        self.assertEqual(self.result(ChaosResist=0, ChaosInoculation=True)["choices"][0]["verdict"], "Upgrade")
+
+    def test_dps_metric_and_zero(self):
+        del self.base["FullDPS"]
+        self.base.update(MinionDPS=20)
+        self.assertEqual(self.result(MinionDPS=25)["choices"][0]["dps"], 25)
+        self.base.update(MinionDPS=0, CombinedDPS=0)
+        self.assertIsNone(self.result(CombinedDPS=300)["choices"][0]["score"])
+
+    def test_rank_excludes_risk_and_expensive(self):
+        result = rank([(1, 4, self.result()), (2, 2, self.result()), (3, 0, self.result()),
+                       (4, 0.1, self.result(Str=1)), (5, 1, self.result(FullDPS=120))], 3)
+        self.assertEqual([r["index"] for r in result if r["eligible"]], [3, 5, 2])
+        self.assertIsNone(result[0]["value"])
+        self.assertAlmostEqual(result[1]["value"], 12)
+
+
+class LocalSocket(unittest.TestCase):
+    def test_untrusted_messages(self):
+        from lens.session import valid
+        packet = dict(action="show", item="x", weight=60, margin=42, seconds=2, corner="top-left", monitor=None)
+        self.assertTrue(valid(packet))
+        for change in (dict(action="read-clipboard"), dict(margin=-1), dict(seconds=True),
+                       dict(seconds=2000), dict(monitor=4), dict(weight=None), dict(error="a\x00")):
+            self.assertFalse(valid({**packet, **change}))
+        self.assertFalse(valid([]))

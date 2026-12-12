@@ -1,0 +1,15 @@
+Item Class: Bows
+Rarity: Rare
+Rift Song
+Recurve Bow
+--------
+Physical Damage: 30-62 (augmented)
+Attacks per Second: 1.21 (augmented)
+--------
+Requires: Level 16, 31 Dex
+--------
+Item Level: 34
+--------
+100% increased Physical Damage
+10% increased Attack Speed
+Adds 1 to 26 Lightning Damage

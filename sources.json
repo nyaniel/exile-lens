@@ -1,0 +1,10 @@
+{
+  "engine": {
+    "url": "https://codeload.github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tar.gz/86854871610bb027d672a9a6076dba260398d9b2",
+    "sha256": "1f1c7fe1bc2b00b8c75f57c776bf0ff7b7fa2218b3a2e256903772c91dcf91eb"
+  },
+  "utf8": {
+    "url": "https://codeload.github.com/starwing/luautf8/tar.gz/1bb70d45208d4033dcc75efee968be70534dd3ab",
+    "sha256": "7e2da8a1f62be54ec10ce140f2b39d56578be96a70d096a098b94a15e59b02d1"
+  }
+}
