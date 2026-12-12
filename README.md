@@ -4,6 +4,22 @@ An offline Wayland overlay for Path of Exile 2 **1.0**. Compare an item with you
 
 **Hover an identified drop and tap Mouse Back.** In Steam PoE2 on Hyprland, the rear thumb button makes one Ctrl+C copy. Exile Lens reads the clipboard once and compares the item. The card clears itself after six seconds or the next check. You can move straight to the next drop. If copying fails, the previous item can still be on the clipboard.
 
+### Should I craft this drop?
+
+The **Craft** section appears on the same card for supported magic and rare equipment. The top verdict compares the item as it dropped. Crafting examples use the same skill, build, weapon set and replacement slot. **Forward always saves the original item**. Nothing spends currency or interacts with the crafting UI.
+
+| Card advice | What to do while leveling |
+| --- | --- |
+| Try one Augment | A magic item with an open affix has a useful possible outcome. If you spend an Orb of Augmentation, check the result again. |
+| Keep base | Set it aside or wear it. Save your Regal or Exalted Orbs. |
+| Protect rolls or Potential | Review the risk of losing a useful affix. A Chaos replacement is random. |
+| Roll potential | The high end of the existing rolls helps in PoB. Save Divines while leveling. |
+| Skip crafting | No compelling improvement in the examples checked. |
+
+**Vs worn** compares a single example with your equipped item. Quality, Chaos loss and Divine roll changes are relative to the **unmodified drop**. The card shows examples, without predicting odds, market value or a guaranteed result. A Chaos loss is measured before the new modifier. The two Divine scenarios move visible numeric rolls together to their low and high endpoints. Actual rolls can vary independently. [Currency effects](https://poe2db.tw/us/Crafting), [Divine Orb](https://www.poe2wiki.net/wiki/Divine_Orb) and [quality rules](https://poe2db.tw/us/Quality) provide background.
+
+Use detailed item text with prefix and suffix names and ranges. Plain magic names can sometimes identify affixes. If the card cannot resolve the affixes, it withholds spending advice. Corrupted, mirrored, sanctified and special crafts are excluded. A guide placeholder needs a saved item before a spending comparison. See [limits and thresholds](docs/VERIFICATION.md#crafting-previews).
+
 ### Tell the overlay what you wear
 
 If you use an Exile Lens guide draft, do this once for each equipped item and again when you change it.
@@ -95,6 +111,8 @@ Save copied English item text as files. Commands below run from the checkout. A 
 
 ```sh
 ./exile-lens check --build tests/fixtures/spark.xml tests/fixtures/ring.txt
+./exile-lens check --build tests/fixtures/spark.xml tests/fixtures/magic.txt
+./exile-lens check --json --build tests/fixtures/spark.xml tests/fixtures/craft-rare.txt
 exile-lens rank --budget 5 --currency exalted --damage-weight 60 \
   0=drop.txt 1.5=listing-a.txt 4=listing-b.txt
 ```
@@ -103,7 +121,7 @@ Each candidate replaces one item in the same baseline. The card prioritizes save
 
 **Upgrade** requires a score above 0.05 and no detected warnings. **Review** flags missing numbers, an inactive main skill, unmet requirements, lost resistance, speed or off-hand, skipped modifiers, or a damage or EHP loss beyond the 0.05% tolerance. An improvement below the threshold is a **Sidegrade**. Review the individual stats for breakpoints, ailment avoidance, maximum hits and effects PoB cannot model. PoB scenarios cannot guarantee in-game damage.
 
-`rank` lists free qualifying upgrades first, then improvements per unit of the one currency you entered. Warnings and over-budget offers remain visible outside the eligible list. There is no market feed, cross-currency conversion or multi-item optimization.
+`rank` lists free qualifying upgrades first, then improvements per unit of the one currency you entered. It values only the actual items. Crafting examples are confined to `show` and `check`. Warnings and over-budget offers remain visible outside the eligible list. There is no market feed, cross-currency conversion or multi-item optimization.
 
 ## Verification and maintenance
 

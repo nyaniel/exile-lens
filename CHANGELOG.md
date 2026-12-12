@@ -1,3 +1,8 @@
+# Exile Lens 0.3.0 · 2026-12-13
+
+- Added conservative crafting advice to magic and rare comparisons. See open affixes, sample additions, quality gains, random removal risks and numeric reroll examples for your own build.
+- Added independent PoB equip tests for the previews. Recording an item retains the original rolls. Fixed a display error when comparing two saved rings.
+
 # Exile Lens 0.2.2 · 2026-12-12
 
 - Adjust the guide level in Steam PoE2 with Shift+Back and Ctrl+Back. Recheck the visible item using the cached copy. Set an exact level with `exile-lens level N`.

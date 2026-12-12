@@ -17,6 +17,8 @@ window.lens { background: transparent; color: #f5f3ed; font: 15px sans-serif; }
 .verdict { font-weight: 800; font-size: 18px; }
 .muted { color: #b4c3d5; font-size: 13px; }
 .hint { color: #b6dcff; font-size: 13px; font-weight: 600; }
+.craft { font-size: 15px; font-weight: 700; }
+.detail { color: #d2dfec; font-size: 13px; }
 .num { font-family: monospace; font-weight: 600; font-size: 14px; }
 .rule { background: #364353; min-height: 1px; margin: 4px 0; }
 """
@@ -149,12 +151,12 @@ class Overlay:
         self.card.append(self.label(reference, "muted", width=49))
         self.card.append(self.gtk.Separator(css_classes=["rule"]))
         grid = self.gtk.Grid(column_spacing=12, row_spacing=7)
-        for i, (title, old, new, change, delta) in enumerate(rows(info, result, best)):
+        for i, (title, old, new, diff, delta) in enumerate(rows(info, result, best)):
             if i >= 5:
                 break
             tint = "good" if delta > 0 else "loss" if delta < 0 else "muted"
             for j, (text, style) in enumerate([(title, ""), (old, "num muted"), ("→", "muted"),
-                                                (new, "num"), (change, "num " + tint)]):
+                                                (new, "num"), (diff, "num " + tint)]):
                 grid.attach(self.label(text, style, 1 if j else 0), j, i, 1, 1)
         self.card.append(grid)
         for other in result["choices"][1:]:
@@ -167,6 +169,15 @@ class Overlay:
             label.set_lines(2)
             self.card.append(label)
         self.card.append(self.gtk.Separator(css_classes=["rule"]))
+        if tip := result.get("craft"):
+            self.line(self.label("CRAFT", "eyebrow"), self.label(tip["title"], "craft " + tip["tone"], 1))
+            self.card.append(self.label(tip["summary"], "muted"))
+            for text in tip["details"]:
+                label = self.label(text, "detail", width=56)
+                label.set_wrap(True)
+                label.set_lines(2)
+                self.card.append(label)
+            self.card.append(self.gtk.Separator(css_classes=["rule"]))
         if slots is not None:
             self.card.append(self.label(save_hint([] if matching and len(slots) == 1 else slots,
                                                   self.thumb_buttons), "hint"))

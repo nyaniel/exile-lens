@@ -86,7 +86,22 @@ done
 grep -q 'name="Ring 2" itemId="2" exileLensWorn="true"' "$build"
 grep -q 'Storm Coil' "$build"
 wl-paste -n | cmp tests/fixtures/quiver.txt -
+# Exercise a real card with two recorded ring slots and a crafting preview.
+"$app" show --build "$build" --item tests/fixtures/magic.txt --monitor HEADLESS-2 --corner top-right
+sleep .6
+"$app" dismiss --build "$build"
+sed -i 's/name="Ring 1" itemId="1"/name="Ring 1" itemId="1" exileLensWorn="true"/' "$build"
 cp "$build" "$runtime/saved"
+maps=$(grep -c 'set_margin(42, 42, 0, 0)' "$trace")
+"$app" show --build "$build" --item tests/fixtures/craft-rare.txt --monitor HEADLESS-2 --corner top-right
+for i in {1..150}; do
+    [[ $(grep -c 'set_margin(42, 42, 0, 0)' "$trace") -ge $((maps + 2)) ]] && break
+    sleep .1
+done
+height=$(grep -oE 'set_size\([0-9]+, [0-9]+\)' "$trace" | tail -1 | cut -d' ' -f2 | tr -d ')')
+[[ $height -ge 300 && $height -lt 675 ]]
+[[ $(focused) == "$window" ]]
+wl-paste -n | cmp tests/fixtures/quiver.txt -
 "$app" dismiss --build "$build"
 "$app" show --build "$build" --item tests/fixtures/bow.txt --corner bottom-left --monitor HEADLESS-1 --seconds 1
 sleep 1.6
@@ -101,4 +116,4 @@ grep -q 'set_keyboard_interactivity(0)' "$trace"
 grep -q 'set_margin(0, 0, 42, 42)' "$trace"
 grep -q 'set_input_region(wl_region' "$trace"
 ! grep -Eq 'Traceback|CRITICAL|set_keyboard_interactivity\([12]\)' "$trace" || exit 1
-echo "PASS · private clipboard, level change, save visible ring, fullscreen focus, two outputs, layer and input policy"
+echo "PASS · private clipboard, level change, ring save, two-ring craft card, fullscreen focus, two outputs and input policy"

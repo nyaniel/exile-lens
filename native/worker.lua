@@ -21,6 +21,7 @@ dofile("HeadlessWrapper.lua")
 io.read = read
 assert(build and not launch.promptMsg and latestTreeVersion == "1_0")
 local json = require("dkjson")
+local craftPlan = dofile("../craft.lua")
 local function reply(value)
     io.stdout:write(json.encode(value), "\n")
     io.stdout:flush()
@@ -99,7 +100,7 @@ local function dropsOffhand(tab, name, item)
     return not tab.IsItemValidForSlot(view, current, off, {[name] = {selItemId = -1}})
 end
 
-local function evaluate(raw)
+local function evaluate(raw, crafting)
     local tab = build.itemsTab
     local item = new("Item"):Item(raw)
     if not item.base then return { error = "unknown" } end
@@ -136,15 +137,23 @@ local function evaluate(raw)
             sameItem = current and (current.raw == raw or current.raw == item.raw) or false,
         })
     end
-    return { name = item.name, requiredLevel = item.requirements.level or 0,
-             classRestriction = item.classRestriction, swaps = swaps }
+    local result = { name = item.name, requiredLevel = item.requirements.level or 0,
+                     classRestriction = item.classRestriction, swaps = swaps }
+    if crafting then
+        local ok, plan = pcall(craftPlan, item, build.characterLevel)
+        if ok then result.plan = plan end
+    end
+    return result
 end
 
 local ok, info = pcall(function() return loadExport(json.decode(read("*l"))) end)
 if not ok then reply({ error = "build" }); return end
 reply(info)
 for line in io.lines() do
-    local success, result = pcall(function() return evaluate(json.decode(line).item) end)
+    local success, result = pcall(function()
+        local request = json.decode(line)
+        return evaluate(request.item, request.crafting)
+    end)
     if not success then reply({ error = "calculation" }); return end
     reply(result)
 end

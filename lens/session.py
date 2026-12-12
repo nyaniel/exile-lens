@@ -10,7 +10,7 @@ import stat
 from typing import NamedTuple
 
 from .engine import Engine, Problem, default_build, parse_item
-from .evaluate import assess
+from .crafting import compare
 from .planner import SLOTS, record, set_level
 
 IDLE_SECONDS = 300
@@ -176,23 +176,25 @@ class Session:
         # Queue explicit edits in order. Only obsolete read-only checks can be cancelled.
         if action == "adjust":
             self.view.message("Updating level", "Recalculating your guide in Path of Building…")
-            job = self.executor.submit(self.adjust, packet["delta"], snapshot)
+            job = self.executor.submit(self.adjust, packet["delta"], snapshot, gen)
         elif action == "remember":
             self.view.message("Saving worn gear", f"Checking {slot} in Path of Building…")
             job = self.executor.submit(self.save, snapshot.raw, slot, snapshot.digest)
         else:
-            job = self.pending = self.executor.submit(self.calculate, packet)
+            job = self.pending = self.executor.submit(self.calculate, packet, gen)
         job.add_done_callback(lambda future: self.glib.idle_add(self.finish, gen, future))
 
     def waiting(self):
         self.loading = None
         self.view.message("Comparing gear", "Loading your build in Path of Building 2…")
 
-    def calculate(self, packet):
+    def calculate(self, packet, generation):
         info = self.engine.load()
         if packet["action"] == "show":
+            digest = self.engine.digest
             raw = parse_item(packet["item"].encode())
-            result = assess(info, self.engine.compare(raw), packet["weight"])
+            result = compare(self.engine, info, raw, packet["weight"],
+                             obsolete=lambda: generation != self.generation)
             snapshot = None
             if packet.get("can_save") and info["draft"] and self.engine.build.absolute() == default_build().absolute():
                 slots = sorted(c["slot"] for c in result["choices"]
@@ -200,13 +202,13 @@ class Session:
                 if slots:
                     # An over-level item may be recalculated, but never saved yet.
                     snapshot = Card(raw, slots if result["level"] <= info["level"] else [],
-                                    self.engine.digest, packet["weight"])
+                                    digest, packet["weight"])
             return info, result, snapshot
 
-    def adjust(self, delta, card):
+    def adjust(self, delta, card, generation):
         updated = set_level(self.engine.build, delta, relative=True, worker=self.engine)
-        if card:
-            return self.calculate(dict(action="show", item=card.raw, weight=card.weight, can_save=True))
+        if card and generation == self.generation:
+            return self.calculate(dict(action="show", item=card.raw, weight=card.weight, can_save=True), generation)
         return Confirmation(f"Level {updated['level']}", f"{updated['skill']}  ·  Guide updated. Equipment unchanged.")
 
     def save(self, raw, slot, digest):

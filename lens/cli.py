@@ -10,6 +10,7 @@ import time
 
 from .engine import ENGINE_REV, ITEM_LIMIT, Engine, Problem, clipboard, default_build, parse_item, read_file
 from .evaluate import assess, change, number, rank, rows
+from .crafting import compare
 
 
 def amount(value):
@@ -22,7 +23,7 @@ def amount(value):
 def parser():
     p = argparse.ArgumentParser(prog="exile-lens", description="Offline PoB2 gear comparisons for Wayland.",
                                 epilog="Unaffiliated with Grinding Gear Games. GPLv3 with terms in NOTICE.md.")
-    p.add_argument("--version", action="version", version=f"Exile Lens 0.2.2 · PoB2 {ENGINE_REV[:12]}")
+    p.add_argument("--version", action="version", version=f"Exile Lens 0.3.0 · PoB2 {ENGINE_REV[:12]}")
     commands = p.add_subparsers(dest="action", required=True)
     default = default_build()
     for action, help_text in [
@@ -149,6 +150,10 @@ def display(info, result):
             print(f"    {label:16} {old:>11} → {new:>11}   {delta:>9}")
         for issue in choice["issues"]:
             print("    ! " + issue)
+    if tip := result.get("craft"):
+        print(f"  Craft · {tip['slot']} · {tip['title']}")
+        for line in [tip["summary"], *tip["details"]]:
+            print(f"    {line}")
 
 
 def offers(args, engine, info):
@@ -211,7 +216,7 @@ def run(args):
         info = engine.load()
         result = {"engine": ENGINE_REV, "build": info}
         if args.action == "check":
-            result["item"] = assess(info, engine.compare(item), args.damage_weight)
+            result["item"] = compare(engine, info, item, args.damage_weight)
         elif args.action == "rank":
             result.update(offers=offers(args, engine, info), currency=args.currency, budget=args.budget)
         if args.json:

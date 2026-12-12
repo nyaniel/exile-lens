@@ -8,14 +8,14 @@ CFLAGS ?= -O2 -g0
 NATIVE = luajit libseccomp
 
 .PHONY: all install test unit
-all: build/worker build/engine/worker.lua build/catalog.json
+all: build/worker build/engine/worker.lua build/engine/craft.lua build/catalog.json
 
 build/%/.ready: packaging/prepare.py sources.json
 	mkdir -p build
 	$(PYTHON) -I packaging/prepare.py $* $(if $(filter engine,$*),$(ENGINE_ARCHIVE),$(UTF8_ARCHIVE))
 	touch $@
 
-build/engine/worker.lua: native/worker.lua build/engine/.ready
+build/engine/%.lua: native/%.lua build/engine/.ready
 	install -m644 $< $@
 
 build/worker: native/host.c build/utf8/.ready

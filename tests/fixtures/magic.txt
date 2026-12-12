@@ -1,0 +1,11 @@
+Item Class: Rings
+Rarity: Magic
+Hale Iron Ring
+--------
+Item Level: 5
+--------
+{ Implicit Modifier }
+Adds 1 to 2 Physical Damage to Attacks
+--------
+{ Prefix Modifier "Hale" (Tier: 10) — Life }
++18(10-19) to maximum Life

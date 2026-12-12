@@ -1,0 +1,16 @@
+Item Class: Rings
+Rarity: Rare
+Sample Loop
+Iron Ring
+--------
+Item Level: 11
+--------
+{ Implicit Modifier }
+Adds 1 to 2 Physical Damage to Attacks
+--------
+{ Prefix Modifier "Hale" (Tier: 10) — Life }
++18(10-19) to maximum Life
+{ Suffix Modifier "of the Whelpling" (Tier: 9) — Resistance }
++8(6-10)% to Fire Resistance
+{ Suffix Modifier "of the Mongoose" (Tier: 8) — Attribute }
++7(5-8) to Dexterity

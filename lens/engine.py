@@ -207,10 +207,10 @@ class Engine:
         self.digest = digest
         return self.info
 
-    def compare(self, item):
+    def compare(self, item, *, crafting=False):
         if not self.info:
             self.load()
-        result = self._exchange({"item": item}, 10)
+        result = self._exchange({"item": item, "crafting": crafting}, 10)
         if "error" in result:
             raise Problem(ERRORS[result["error"]])
         return result
