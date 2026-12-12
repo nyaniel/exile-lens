@@ -7,13 +7,26 @@ import os
 from pathlib import Path
 import socket
 import stat
+from typing import NamedTuple
 
 from .engine import Engine, Problem, default_build, parse_item
 from .evaluate import assess
-from .planner import SLOTS, record
+from .planner import SLOTS, record, set_level
 
 IDLE_SECONDS = 300
 MAX_PACKET = 40 * 1024
+
+
+class Card(NamedTuple):
+    raw: str
+    slots: list[str]
+    digest: bytes
+    weight: int
+
+
+class Confirmation(NamedTuple):
+    title: str
+    message: str
 
 
 def valid(packet):
@@ -21,6 +34,9 @@ def valid(packet):
         return False
     if packet.get("action") == "remember":
         return set(packet) == {"action", "second"} and type(packet["second"]) is bool
+    if packet.get("action") == "adjust":
+        return (set(packet) == {"action", "delta"} and type(packet["delta"]) is int
+                and packet["delta"] in (-1, 1))
     if packet.get("action") != "show":
         return packet.get("action") in ("warm", "dismiss", "stop")
     if any(type(packet.get(flag, False)) is not bool for flag in ("can_save", "thumb_buttons")):
@@ -93,6 +109,7 @@ class Session:
         self.expiry = self.loading = None
         self.pending = None
         self.visible = None
+        self.adjusting = None
         self.view.on_expire = self.forget
         self.executor = ThreadPoolExecutor(max_workers=1)
 
@@ -122,14 +139,17 @@ class Session:
         if not valid(packet):
             return
         action = packet["action"]
-        snapshot = self.visible
+        snapshot = self.visible or self.adjusting
         if action == "remember":
-            if not snapshot:
+            if not self.visible or len(self.visible.slots) <= int(packet["second"]):
                 return
-            raw, slots, digest = snapshot
-            if packet["second"] and len(slots) < 2:
+            slot = self.visible.slots[int(packet["second"])]
+        if action == "adjust":
+            if self.engine.build.absolute() != default_build().absolute():
                 return
-            slot = slots[int(packet["second"])]
+            self.adjusting = snapshot
+        else:
+            self.adjusting = None
         self.forget()
         self.generation += 1
         for timer in [self.expiry, self.loading]:
@@ -153,12 +173,16 @@ class Session:
                 self.view.message("Check item", packet["error"])
                 return
             self.loading = self.glib.timeout_add(160, self.waiting)
-        if action == "remember":
+        # Queue explicit edits in order. Only obsolete read-only checks can be cancelled.
+        if action == "adjust":
+            self.view.message("Updating level", "Recalculating your guide in Path of Building…")
+            job = self.executor.submit(self.adjust, packet["delta"], snapshot)
+        elif action == "remember":
             self.view.message("Saving worn gear", f"Checking {slot} in Path of Building…")
-            self.pending = self.executor.submit(self.save, raw, slot, digest)
+            job = self.executor.submit(self.save, snapshot.raw, slot, snapshot.digest)
         else:
-            self.pending = self.executor.submit(self.calculate, packet)
-        self.pending.add_done_callback(lambda future: self.glib.idle_add(self.finish, gen, future))
+            job = self.pending = self.executor.submit(self.calculate, packet)
+        job.add_done_callback(lambda future: self.glib.idle_add(self.finish, gen, future))
 
     def waiting(self):
         self.loading = None
@@ -170,32 +194,41 @@ class Session:
             raw = parse_item(packet["item"].encode())
             result = assess(info, self.engine.compare(raw), packet["weight"])
             snapshot = None
-            if (packet.get("can_save") and info["draft"] and self.engine.build.absolute() == default_build().absolute()
-                    and result["level"] <= info["level"]):
+            if packet.get("can_save") and info["draft"] and self.engine.build.absolute() == default_build().absolute():
                 slots = sorted(c["slot"] for c in result["choices"]
                                if c["slot"] in SLOTS.values() and not c["dropsOffhand"])
                 if slots:
-                    snapshot = raw, slots, self.engine.digest
+                    # An over-level item may be recalculated, but never saved yet.
+                    snapshot = Card(raw, slots if result["level"] <= info["level"] else [],
+                                    self.engine.digest, packet["weight"])
             return info, result, snapshot
+
+    def adjust(self, delta, card):
+        updated = set_level(self.engine.build, delta, relative=True, worker=self.engine)
+        if card:
+            return self.calculate(dict(action="show", item=card.raw, weight=card.weight, can_save=True))
+        return Confirmation(f"Level {updated['level']}", f"{updated['skill']}  ·  Guide updated. Equipment unchanged.")
 
     def save(self, raw, slot, digest):
         updated = record(self.engine.build, slot, raw, worker=self.engine, expected=digest)
         count = len(updated["worn"])
-        return f"Future checks use this item in {slot}.  ·  {count} slot{'s' if count != 1 else ''} saved"
+        return Confirmation("Saved as worn",
+                            f"{slot}  ·  Level {updated['level']}  ·  {count} slot{'s' if count != 1 else ''} saved")
 
     def finish(self, generation, future):
         if generation != self.generation:
             return
+        self.adjusting = None
         if self.loading:
             self.glib.source_remove(self.loading)
             self.loading = None
         try:
             value = future.result()
-            if isinstance(value, str):
-                self.view.message("Saved as worn", value, "good")
+            if isinstance(value, Confirmation):
+                self.view.message(*value, "good")
             elif value:
                 info, result, snapshot = value
-                self.view.result(info, result, snapshot[1] if snapshot else [])
+                self.view.result(info, result, snapshot.slots if snapshot else None)
                 self.visible = snapshot
         except Problem as e:
             self.view.message("Check build or item", str(e))

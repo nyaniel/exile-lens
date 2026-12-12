@@ -8,7 +8,8 @@ import tempfile
 import unittest
 
 from lens.engine import Engine, Problem, ROOT, parse_item
-from lens.planner import convert, record
+from lens.planner import convert, record, set_level
+from lens.evaluate import assess, headline
 
 DATA = ROOT / "tests/fixtures"
 HOST = ROOT / "build/worker"
@@ -111,6 +112,8 @@ class Upstream(unittest.TestCase):
             draft.write_text(original)
             with self.assertRaises(Problem):
                 record(draft, "Ring 2", gear("ring"))
+            with self.assertRaisesRegex(Problem, "guide drafts"):
+                set_level(draft, 14)
             self.assertEqual(draft.read_text(), original)
             draft.write_text(archer())
             with self.assertRaises(Problem):
@@ -126,6 +129,51 @@ class Upstream(unittest.TestCase):
             with self.assertRaisesRegex(Problem, "changed"):
                 record(draft, "Weapon 2", gear("quiver"), expected=b"stale")
             self.assertEqual(draft.read_bytes(), saved)
+
+    def test_level_change_then_save_bow(self):
+        bow = """Item Class: Bows
+Rarity: Rare
+Sample Reach
+Warden Bow
+--------
+Requires: Level 11, 23 Dex
+--------
+Item Level: 21
+--------
+{ Implicit Modifier }
+Projectile Attacks have 30(25-35)% chance to Chain
+--------
+{ Prefix Modifier "Glinting" (Tier: 8) — Damage, Physical, Attack }
+Adds 2 to 3 Physical Damage"""
+        with tempfile.TemporaryDirectory() as d:
+            draft = Path(d, "build.xml")
+            draft.write_text(archer())
+            engine = Engine(draft)
+            self.addCleanup(engine.close)
+            first = record(draft, "Weapon 2", gear("quiver"), worker=engine)
+            self.assertEqual(first["level"], 10)
+            before = draft.read_bytes()
+            with self.assertRaisesRegex(Problem, "Requires level 11"):
+                record(draft, "Weapon 1", bow, worker=engine)
+            for invalid in (0, 101, True):
+                with self.assertRaises(Problem):
+                    set_level(draft, invalid)
+            self.assertEqual(before, draft.read_bytes())
+            raised = set_level(draft, 1, relative=True, worker=engine)
+            self.assertEqual(raised["level"], 11)
+            self.assertEqual(before.replace(b'<Build level="10"', b'<Build level="11"'), draft.read_bytes())
+            saved = record(draft, "Weapon 1", bow, worker=engine)
+            self.assertEqual(set(saved["worn"]), {"Weapon 1", "Weapon 2"})
+            current = set_level(draft, 14, worker=engine)
+            self.assertEqual(current["level"], 14)
+            self.assertEqual(current["worn"], saved["worn"])
+            self.assertIn("Gale Reach", draft.read_text())
+            check = assess(current, engine.compare(bow))
+            self.assertEqual(headline(current, check)[0], "Matches worn")
+            self.assertAlmostEqual(check["choices"][0]["dps"], 0)
+            self.assertIn("30% chance to Chain", check["choices"][0]["skippedMod"])
+            self.assertFalse(engine.compare(bow.replace("30(25-35)", "31(25-35)"))["swaps"][0]["sameItem"])
+            engine.close()
 
 
 class Isolation(unittest.TestCase):

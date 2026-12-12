@@ -1,3 +1,8 @@
+# Exile Lens 0.2.2 · 2026-12-12
+
+- Adjust the guide level in Steam PoE2 with Shift+Back and Ctrl+Back. Recheck the visible item using the cached copy. Set an exact level with `exile-lens level N`.
+- Explain blocked saves with the required level, even in slots that still have guide equipment. Show exact matches to saved gear and identify a modifier skipped by PoB.
+
 # Exile Lens 0.2.1 · 2026-12-12
 
 - Tap Mouse Back to compare hovered gear in Steam PoE2. Hyprland sends one Ctrl+C chord for that press. The side buttons return to normal on focus loss.

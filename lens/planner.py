@@ -180,10 +180,8 @@ def balance(xml, stats, primary):
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def record(path, slot_name, text, *, worker=None, expected=None):
-    """Save a manual snapshot in a Lens draft. Never edit imported PoB saves."""
-    if slot_name not in SLOTS.values():
-        raise Problem("Use a gear slot such as 'Weapon 1', 'Weapon 2' or 'Ring 1'.")
+def _edit_draft(path, edit, *, worker=None, expected=None):
+    """Validate one local change with PoB before replacing a guide draft."""
     if path.is_symlink():
         raise Problem("The default draft cannot be a symlink for this operation.")
     lock = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -196,34 +194,18 @@ def record(path, slot_name, text, *, worker=None, expected=None):
             raise Problem("Build changed. Copy the equipped item again.")
         root = ET.fromstring(parse_build(raw)["xml"])
         if root.find("Build").get("exileLensGuide") != "true" or len(root.findall("Items/ItemSet")) != 1:
-            raise Problem("Only Exile Lens guide drafts support recording. Edit an imported build in PoB2.")
-        # Keep price and stash notes out of the saved build.
-        text = text.split("\nNote:", 1)[0]
+            raise Problem("Only Exile Lens guide drafts support edits. Edit an imported build in PoB2.")
         info = engine.load()
-        item = engine.compare(text)
-        choice = next((s for s in item["swaps"] if s["slot"] == slot_name), None)
-        if not choice or choice["dropsOffhand"] or item["requiredLevel"] > info["level"]:
-            raise Problem("That item does not fit this slot and level. Check the build in PoB2.")
-
-        items = root.find("Items")
-        selected = items.find("ItemSet")
-        slot = selected.find(f"Slot[@name='{slot_name}']")
-        if slot is None:
-            key = str(max(int(i.get("id")) for i in items.findall("Item")) + 1)
-            slot = ET.SubElement(selected, "Slot", name=slot_name, itemId=key)
-            target = ET.Element("Item", id=key)
-            items.insert(0, target)
-        else:
-            target = items.find(f"Item[@id='{int(slot.get('itemId'))}']")
-        target.text = text
-        slot.set("exileLensWorn", "true")
+        edit(root, engine, info)
         ET.indent(root)
         with NamedTemporaryFile(dir=path.parent, delete=False) as out:
             tmp = Path(out.name)
             out.write(ET.tostring(root, encoding="utf-8", xml_declaration=True))
         updated = engine.load(source=tmp)
         if updated["disabled"] or updated["skill"] != info["skill"]:
-            raise Problem("The item would change or disable the main skill. Check it in PoB2.")
+            raise Problem("This change would disable or switch the main skill. Check it in PoB2.")
+        if updated["level"] != int(root.find("Build").get("level")):
+            raise Problem("PoB could not apply that level. Check the build in PoB2.")
         if path.is_symlink() or raw != read_file(path, BUILD_LIMIT, "draft"):
             raise Problem("The draft changed during the check. Please try again.")
         tmp.replace(path)
@@ -236,3 +218,49 @@ def record(path, slot_name, text, *, worker=None, expected=None):
         if tmp:
             tmp.unlink(missing_ok=True)
         os.close(lock)
+
+
+def set_level(path, level, *, relative=False, worker=None):
+    """Change the character level without guessing passives or gem levels."""
+    if type(level) is not int or not (level in (-1, 1) if relative else 1 <= level <= 100):
+        raise Problem("Use your character level from 1 to 100.")
+
+    def edit(root, engine, info):
+        target = info["level"] + level if relative else level
+        if not 1 <= target <= 100:
+            raise Problem(f"Your guide is already at level {info['level']}.")
+        root.find("Build").set("level", str(target))
+
+    return _edit_draft(path, edit, worker=worker)
+
+
+def record(path, slot_name, text, *, worker=None, expected=None):
+    """Save a manual snapshot in a Lens draft. Never edit imported PoB saves."""
+    if slot_name not in SLOTS.values():
+        raise Problem("Use a gear slot such as 'Weapon 1', 'Weapon 2' or 'Ring 1'.")
+
+    def edit(root, engine, info):
+        # Keep price and stash notes out of the saved build.
+        clean = text.split("\nNote:", 1)[0]
+        item = engine.compare(clean)
+        choice = next((s for s in item["swaps"] if s["slot"] == slot_name), None)
+        if not choice or choice["dropsOffhand"]:
+            raise Problem("This item cannot fill that slot while keeping the other equipped gear.")
+        if item["requiredLevel"] > info["level"]:
+            raise Problem(f"Requires level {item['requiredLevel']}. Your draft is level {info['level']}. "
+                          "Use exile-lens level with your current character level.")
+
+        items = root.find("Items")
+        selected = items.find("ItemSet")
+        slot = selected.find(f"Slot[@name='{slot_name}']")
+        if slot is None:
+            key = str(max(int(i.get("id")) for i in items.findall("Item")) + 1)
+            slot = ET.SubElement(selected, "Slot", name=slot_name, itemId=key)
+            target = ET.Element("Item", id=key)
+            items.insert(0, target)
+        else:
+            target = items.find(f"Item[@id='{int(slot.get('itemId'))}']")
+        target.text = clean
+        slot.set("exileLensWorn", "true")
+
+    return _edit_draft(path, edit, worker=worker, expected=expected)

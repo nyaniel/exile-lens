@@ -49,7 +49,7 @@ sleep .2
 kill -0 "$owner"
 mkdir -p "$XDG_CONFIG_HOME/exile-lens"
 build="$XDG_CONFIG_HOME/exile-lens/build.xml"
-sed 's/<Build level=/<Build exileLensGuide="true" level=/' tests/fixtures/spark.xml > "$build"
+sed 's/<Build level="90"/<Build exileLensGuide="true" level="31"/' tests/fixtures/spark.xml > "$build"
 trace="$runtime/trace"
 WAYLAND_DEBUG=client "$app" show --thumb-buttons --build "$build" --corner top-right --monitor HEADLESS-2 --seconds 18 2>"$trace" &
 lens=$!
@@ -67,6 +67,17 @@ wl-copy --foreground --type text/plain < tests/fixtures/quiver.txt &
 next_owner=$!
 wait "$owner" || true
 owner=$next_owner
+# A level-32 ring cannot be saved yet. Raising the guide level should
+# recalculate that card, without picking up the quiver on the clipboard.
+"$app" remember --second
+"$app" adjust up
+for i in {1..150}; do
+    [[ $(grep -c 'set_margin(42, 42, 0, 0)' "$trace" || true) -ge 4 ]] && break
+    sleep .1
+done
+grep -q '<Build .*level="32"' "$build"
+! grep -q 'exileLensWorn="true"' "$build" || exit 1
+[[ $(focused) == "$window" ]]
 "$app" remember --second
 for i in {1..150}; do
     grep -q 'exileLensWorn="true"' "$build" && break
@@ -90,4 +101,4 @@ grep -q 'set_keyboard_interactivity(0)' "$trace"
 grep -q 'set_margin(0, 0, 42, 42)' "$trace"
 grep -q 'set_input_region(wl_region' "$trace"
 ! grep -Eq 'Traceback|CRITICAL|set_keyboard_interactivity\([12]\)' "$trace" || exit 1
-echo "PASS · private clipboard, save visible ring, fullscreen focus, two outputs, layer and input policy"
+echo "PASS · private clipboard, level change, save visible ring, fullscreen focus, two outputs, layer and input policy"

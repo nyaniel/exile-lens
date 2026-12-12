@@ -35,7 +35,9 @@ def assess(info, item, weight=60):
         if info["disabled"] or dps is None or ehp is None:
             issues.append("Check main skill and defences in PoB")
         if swap["partial"]:
-            issues.append("PoB skipped a modifier")
+            skipped = swap.get("skippedMod", "")
+            issues.append(f"PoB skipped “{skipped}”" if skipped and skipped.isprintable()
+                          and skipped != "a modifier" else "PoB skipped a modifier")
         if swap.get("dropsOffhand"):
             issues.append("Removes off-hand")
         for element in ELEMENTS:
@@ -60,6 +62,8 @@ def assess(info, item, weight=60):
         reference = "export"
         if info.get("guide"):
             reference = "worn" if swap["slot"] in info.get("worn", ()) else "guide"
+        if reference == "worn" and swap.get("sameItem") and item["requiredLevel"] <= info["level"]:
+            verdict = "Matches worn"
         choices.append({**swap, "dps": dps, "ehp": ehp, "score": score, "reference": reference,
                         "issues": issues, "verdict": verdict})
     # An unrecorded second ring must never displace a known comparison.
@@ -71,10 +75,12 @@ def assess(info, item, weight=60):
 def headline(info, result):
     """Short overlay verdict, without treating a guide placeholder as worn."""
     best = result["choices"][0]
-    if best["reference"] == "guide":
-        return "Guide only", "warn"
     if result["level"] > info["level"]:
         return f"Needs level {result['level']}", "warn"
+    if best["reference"] == "guide":
+        return "Guide only", "warn"
+    if best["verdict"] == "Matches worn":
+        return "Matches worn", "muted"
     if best["verdict"] == "Upgrade":
         return "Upgrade", "good"
     if best["verdict"] == "Sidegrade":

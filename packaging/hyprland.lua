@@ -36,6 +36,8 @@ do
         button("SHIFT + mouse:276", "Save shown gear in second slot", function()
             hl.exec_cmd(lens .. " remember --second")
         end)
+        button("SHIFT + mouse:275", "Raise guide level", function() hl.exec_cmd(lens .. " adjust up") end)
+        button("CTRL + mouse:275", "Lower guide level", function() hl.exec_cmd(lens .. " adjust down") end)
         local function follow_focus(w)
             for _, binding in ipairs(buttons) do
                 if tostring(binding) ~= "HL.Keybind(expired)" then binding:set_enabled(in_game(w)) end

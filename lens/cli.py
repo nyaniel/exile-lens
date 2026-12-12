@@ -22,7 +22,7 @@ def amount(value):
 def parser():
     p = argparse.ArgumentParser(prog="exile-lens", description="Offline PoB2 gear comparisons for Wayland.",
                                 epilog="Unaffiliated with Grinding Gear Games. GPLv3 with terms in NOTICE.md.")
-    p.add_argument("--version", action="version", version=f"Exile Lens 0.2.1 · PoB2 {ENGINE_REV[:12]}")
+    p.add_argument("--version", action="version", version=f"Exile Lens 0.2.2 · PoB2 {ENGINE_REV[:12]}")
     commands = p.add_subparsers(dest="action", required=True)
     default = default_build()
     for action, help_text in [
@@ -62,6 +62,12 @@ def parser():
     remember = commands.add_parser("remember", help="Save the visible comparison as worn in the default draft.")
     remember.set_defaults(build=default)
     remember.add_argument("--second", action="store_true", help="Select Ring 2 or the off-hand when ambiguous.")
+    level = commands.add_parser("level", help="Set the character level in your guide draft and keep your gear.")
+    level.set_defaults(build=default)
+    level.add_argument("level", type=int, metavar="1..100")
+    adjust = commands.add_parser("adjust", help="Step the guide level by one and refresh the visible card.")
+    adjust.set_defaults(build=default)
+    adjust.add_argument("direction", choices=["up", "down"])
     record = commands.add_parser("record", help="Update one equipped slot in the default local guide draft.")
     record.set_defaults(build=default)
     record.add_argument("slot", help="Exact slot, such as 'Weapon 1' or 'Ring 2'.")
@@ -168,15 +174,22 @@ def run(args):
         raise Problem("Damage weight must be between 0 and 100.")
     if args.action == "plan":
         return plan(args)
+    if args.action == "level":
+        from .planner import set_level
+        summary(set_level(args.build, args.level))
+        print("Kept your equipment, passives, gems and quest settings.")
+        return
     if args.action == "record":
         from .planner import record
         info = record(args.build, args.slot, clipboard() if args.clipboard else item_file(args.item))
         print(f"Updated {args.slot} in the local guide draft.")
         summary(info)
         return
-    if args.action in ("show", "dismiss", "stop", "warm", "remember"):
+    if args.action in ("show", "dismiss", "stop", "warm", "remember", "adjust"):
         from .session import dispatch
         msg = {"action": args.action}
+        if args.action == "adjust":
+            msg["delta"] = 1 if args.direction == "up" else -1
         if args.action == "remember":
             msg["second"] = args.second
         if args.action == "show":

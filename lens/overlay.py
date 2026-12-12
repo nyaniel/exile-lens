@@ -23,6 +23,9 @@ window.lens { background: transparent; color: #f5f3ed; font: 15px sans-serif; }
 
 
 def save_hint(slots, thumb_buttons):
+    if not slots:
+        return ("Shift+Back   Level up     ·     Ctrl+Back   Level down" if thumb_buttons else
+                "Set your level with exile-lens level <number>")
     first, second = ("Mouse Forward", "Shift+Forward") if thumb_buttons else ("Super+F4", "Super+Shift+F4")
     if len(slots) == 1:
         return f"{first}   Save as worn  ·  {slots[0]}"
@@ -140,7 +143,10 @@ class Overlay:
         self.open(*headline(info, result))
         self.card.append(self.label(result["name"], "title", width=35))
         source = {"guide": "Guide", "worn": "Worn", "export": "PoB"}[best["reference"]]
-        self.card.append(self.label(f"{source}   ·   {best['slot']}   ·   {best['replacing']}", "muted", width=49))
+        matching = best["verdict"] == "Matches worn"
+        reference = (f"Already saved in {best['slot']}" if matching else
+                     f"{source}   ·   {best['slot']}   ·   {best['replacing']}")
+        self.card.append(self.label(reference, "muted", width=49))
         self.card.append(self.gtk.Separator(css_classes=["rule"]))
         grid = self.gtk.Grid(column_spacing=12, row_spacing=7)
         for i, (title, old, new, change, delta) in enumerate(rows(info, result, best)):
@@ -156,10 +162,14 @@ class Overlay:
                 self.card.append(self.label(f"{other['slot']}   ·   DPS {change(other['dps'])}    "
                                             f"EHP {change(other['ehp'])}   ·   {other['verdict']}", "muted"))
         for issue in best["issues"][:3]:
-            self.card.append(self.label("!   " + issue, "warn", width=50))
+            label = self.label("!   " + issue, "warn", width=48)
+            label.set_wrap(True)
+            label.set_lines(2)
+            self.card.append(label)
         self.card.append(self.gtk.Separator(css_classes=["rule"]))
-        if slots:
-            self.card.append(self.label(save_hint(slots, self.thumb_buttons), "hint"))
+        if slots is not None:
+            self.card.append(self.label(save_hint([] if matching and len(slots) == 1 else slots,
+                                                  self.thumb_buttons), "hint"))
         context = f"Lv {info['level']}  ·  {info['skill']}  ·  Set {info['weaponSet']}"
         self.line(self.label(context, "muted", width=32),
                   self.label("Guide estimate" if info["guide"] else "PoB2", "muted", 1))

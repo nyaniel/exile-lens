@@ -128,6 +128,8 @@ class InGameShortcut(unittest.TestCase):
         hint = save_hint(["Ring 1", "Ring 2"], view.thumb_buttons)
         self.assertIn("Ring 1   Mouse Forward", hint)
         self.assertIn("Ring 2   Shift+Forward", hint)
+        self.assertIn("Shift+Back", save_hint([], True))
+        self.assertIn("exile-lens level", save_hint([], False))
         view.configure({})
         self.assertIn("Super+F4", save_hint(["Helmet"], view.thumb_buttons))
 
@@ -166,6 +168,20 @@ class InGameShortcut(unittest.TestCase):
             self.assertFalse(valid(dict(packet, second=1)))
             read.assert_not_called()
 
+    def test_adjust_is_one_local_step_with_no_paste(self):
+        from lens.cli import run, parser
+        from lens.session import valid
+        with patch("lens.cli.clipboard") as read, patch("lens.session.dispatch") as send:
+            for direction, delta in (("up", 1), ("down", -1)):
+                run(parser().parse_args(["adjust", direction]))
+                packet = send.call_args.args[1]
+                self.assertEqual(packet, {"action": "adjust", "delta": delta})
+                self.assertTrue(valid(packet))
+                for invalid in (True, 0, 2, -2, "1"):
+                    self.assertFalse(valid(dict(packet, delta=invalid)))
+                self.assertFalse(valid(dict(packet, item="extra")))
+            read.assert_not_called()
+
     def test_guides_never_outrank_worn_slots(self):
         from lens.evaluate import headline
         info = dict(guide=True, worn=[], level=20, disabled=False,
@@ -174,6 +190,7 @@ class InGameShortcut(unittest.TestCase):
             dict(slot="Ring 1", partial=False, after=dict(FullDPS=150, TotalEHP=100)),
             dict(slot="Ring 2", partial=False, after=dict(FullDPS=90, TotalEHP=99))])
         self.assertEqual(headline(info, assess(info, item))[0], "Guide only")
+        self.assertEqual(headline(info, assess(info, dict(item, requiredLevel=21)))[0], "Needs level 21")
         info["worn"] = ["Ring 2"]
         self.assertEqual(assess(info, item)["choices"][0]["slot"], "Ring 2")
         self.assertEqual(headline(info, assess(info, item))[0], "Keep yours")

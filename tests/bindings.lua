@@ -30,9 +30,10 @@ hl = {
 dofile("packaging/hyprland.lua")
 local copy = bindings["CTRL + C"]
 local back, forward, second = bindings["mouse:275"], bindings["mouse:276"], bindings["SHIFT + mouse:276"]
+local up, down = bindings["SHIFT + mouse:275"], bindings["CTRL + mouse:275"]
 assert(copy.opts.non_consuming)
 local function verify_buttons(enabled)
-    for _, bind in ipairs({back, forward, second}) do
+    for _, bind in ipairs({back, forward, second, up, down}) do
         assert(bind.enabled == enabled and not bind.opts.non_consuming)
     end
 end
@@ -60,12 +61,18 @@ second.action()
 assert(#commands == 4 and #keys == 4)
 assert(commands[3]:match(" remember$") and commands[3] == bindings["SUPER + F4"].action)
 assert(commands[4]:match(" remember %-%-second$") and commands[4] == bindings["SUPER + SHIFT + F4"].action)
+up.action()
+down.action()
+assert(#commands == 6 and #keys == 4)
+assert(commands[5]:match(" adjust up$") and commands[6]:match(" adjust down$"))
 -- If focus changes between matching and dispatch, no copy or save.
 current = desktop
 back.action()
 forward.action()
 second.action()
-assert(#commands == 4 and #keys == 4)
+up.action()
+down.action()
+assert(#commands == 6 and #keys == 4)
 events["config.reloaded"]()
 verify_buttons(false)
 focus(game)

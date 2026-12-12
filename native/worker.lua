@@ -50,13 +50,19 @@ local function snapshot(output)
     return values
 end
 
-local function partial(item)
+local function skippedMod(item)
     for _, field in ipairs({"implicitModLines", "explicitModLines", "runeModLines", "enchantModLines"}) do
         for _, line in ipairs(item[field] or {}) do
-            if line.extra and item:CheckModLineVariant(line) then return true end
+            if line.extra and item:CheckModLineVariant(line) then
+                -- Resolve advanced-copy rolls the same way PoB does for a tooltip.
+                local text = line.line
+                if line.range then
+                    text = itemLib.applyRange(text, line.range, line.valueScalar, line.corruptedRange)
+                end
+                return text and #text <= 256 and text or "a modifier"
+            end
         end
     end
-    return false
 end
 
 local calc, weaponSet
@@ -117,13 +123,17 @@ local function evaluate(raw)
     if #slots == 0 then return { error = "slot" } end
     table.sort(slots)
     local swaps = {}
+    local skipped = skippedMod(item)
     for _, name in ipairs(slots) do
         local current = tab.items[tab.slots[name].selItemId]
+        local omitted = skipped or (current and skippedMod(current))
         local output = calc({ repSlotName = name, repItem = item }, true)
         table.insert(swaps, {
             slot = name, replacing = current and current.name or "Empty",
             after = snapshot(output), dropsOffhand = dropsOffhand(tab, name, item),
-            partial = partial(item) or (current and partial(current)) or false
+            partial = omitted ~= nil, skippedMod = omitted,
+            -- XML can retain Unicode punctuation that Item() normalises on paste.
+            sameItem = current and (current.raw == raw or current.raw == item.raw) or false,
         })
     end
     return { name = item.name, requiredLevel = item.requirements.level or 0,
