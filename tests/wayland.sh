@@ -17,6 +17,10 @@ sway -c "$runtime/config" >"$runtime/compositor.log" 2>&1 &
 pid=$!
 cleanup() {
     if [[ -n ${lens:-} ]]; then kill "$lens" 2>/dev/null || true; fi
+    if [[ -n ${owner:-} ]]; then
+        kill "$owner" 2>/dev/null || true
+        wait "$owner" 2>/dev/null || true
+    fi
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
     rm -rf -- "$runtime"
@@ -38,7 +42,10 @@ focused() {
     swaymsg -t get_tree | jq -er '..|objects|select(.focused==true and .fullscreen_mode==1)|.id'
 }
 window=$(focused)
-wl-copy --type text/plain < tests/fixtures/ring.txt
+wl-copy --foreground --type text/plain < tests/fixtures/ring.txt &
+owner=$!
+sleep .2
+kill -0 "$owner"
 build=tests/fixtures/spark.xml
 trace="$runtime/trace"
 WAYLAND_DEBUG=client "$app" show --build "$build" --corner top-right --monitor HEADLESS-2 --seconds 18 2>"$trace" &
