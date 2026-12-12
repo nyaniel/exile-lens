@@ -8,8 +8,9 @@ from pathlib import Path
 import socket
 import stat
 
-from .engine import Engine, Problem, parse_item
+from .engine import Engine, Problem, default_build, parse_item
 from .evaluate import assess
+from .planner import SLOTS, record
 
 IDLE_SECONDS = 300
 MAX_PACKET = 40 * 1024
@@ -18,8 +19,12 @@ MAX_PACKET = 40 * 1024
 def valid(packet):
     if not isinstance(packet, dict):
         return False
+    if packet.get("action") == "remember":
+        return set(packet) == {"action", "second"} and type(packet["second"]) is bool
     if packet.get("action") != "show":
         return packet.get("action") in ("warm", "dismiss", "stop")
+    if type(packet.get("can_save", False)) is not bool:
+        return False
     for key, minimum, maximum in (("seconds", 1, 60), ("margin", 0, 500), ("weight", 0, 100)):
         if type(packet.get(key)) is not int or not minimum <= packet[key] <= maximum:
             return False
@@ -63,7 +68,7 @@ def dispatch(build, message):
                 path.unlink()
             except FileNotFoundError:
                 pass
-            if message["action"] in ("stop", "dismiss"):
+            if message["action"] in ("stop", "dismiss", "remember"):
                 return
             sock.bind(str(path))
             os.chmod(path, 0o600)
@@ -87,7 +92,12 @@ class Session:
         self.generation = 0
         self.expiry = self.loading = None
         self.pending = None
+        self.visible = None
+        self.view.on_expire = self.forget
         self.executor = ThreadPoolExecutor(max_workers=1)
+
+    def forget(self):
+        self.visible = None
 
     def run(self, sock, first):
         def receive(*_):
@@ -112,6 +122,15 @@ class Session:
         if not valid(packet):
             return
         action = packet["action"]
+        snapshot = self.visible
+        if action == "remember":
+            if not snapshot:
+                return
+            raw, slots, digest = snapshot
+            if packet["second"] and len(slots) < 2:
+                return
+            slot = slots[int(packet["second"])]
+        self.forget()
         self.generation += 1
         for timer in [self.expiry, self.loading]:
             if timer:
@@ -119,6 +138,7 @@ class Session:
         self.loading = None
         if self.pending:
             self.pending.cancel()
+            self.pending = None
         self.view.hide()
         if action == "stop":
             self.loop.quit()
@@ -133,7 +153,11 @@ class Session:
                 self.view.message("Check item", packet["error"])
                 return
             self.loading = self.glib.timeout_add(160, self.waiting)
-        self.pending = self.executor.submit(self.calculate, packet)
+        if action == "remember":
+            self.view.message("Saving worn gear", f"Checking {slot} in Path of Building…")
+            self.pending = self.executor.submit(self.save, raw, slot, digest)
+        else:
+            self.pending = self.executor.submit(self.calculate, packet)
         self.pending.add_done_callback(lambda future: self.glib.idle_add(self.finish, gen, future))
 
     def waiting(self):
@@ -144,7 +168,20 @@ class Session:
         info = self.engine.load()
         if packet["action"] == "show":
             raw = parse_item(packet["item"].encode())
-            return info, assess(info, self.engine.compare(raw), packet["weight"])
+            result = assess(info, self.engine.compare(raw), packet["weight"])
+            snapshot = None
+            if (packet.get("can_save") and info["draft"] and self.engine.build.absolute() == default_build().absolute()
+                    and result["level"] <= info["level"]):
+                slots = sorted(c["slot"] for c in result["choices"]
+                               if c["slot"] in SLOTS.values() and not c["dropsOffhand"])
+                if slots:
+                    snapshot = raw, slots, self.engine.digest
+            return info, result, snapshot
+
+    def save(self, raw, slot, digest):
+        updated = record(self.engine.build, slot, raw, worker=self.engine, expected=digest)
+        count = len(updated["worn"])
+        return f"Future checks use this item in {slot}.  ·  {count} slot{'s' if count != 1 else ''} saved"
 
     def finish(self, generation, future):
         if generation != self.generation:
@@ -154,8 +191,12 @@ class Session:
             self.loading = None
         try:
             value = future.result()
-            if value:
-                self.view.result(*value)
+            if isinstance(value, str):
+                self.view.message("Saved as worn", value, "good")
+            elif value:
+                info, result, snapshot = value
+                self.view.result(info, result, snapshot[1] if snapshot else [])
+                self.visible = snapshot
         except Problem as e:
             self.view.message("Check build or item", str(e))
         except Exception:

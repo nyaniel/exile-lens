@@ -21,6 +21,10 @@ class Problem(Exception):
     """Safe to show to the player. Never include clipboard or export data."""
 
 
+def default_build():
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "exile-lens/build.xml"
+
+
 def read_file(path, limit, label):
     try:
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY), "rb") as f:
@@ -72,8 +76,11 @@ def parse_build(raw):
                  if s.get("itemId") != "0"}
         if not slots:
             raise Problem("Equip your current gear in PoB2 before exporting.")
-        return {"xml": xml, "equipped": slots, "guide": build.get("exileLensGuide") == "true"
-                or sets[0].get("title") == "Guide estimate"}
+        draft = build.get("exileLensGuide") == "true"
+        worn = [s.get("name") for s in sets[0].findall("Slot")
+                if s.get("exileLensWorn") == "true" and s.get("name") in slots]
+        return {"xml": xml, "equipped": slots, "guide": draft or sets[0].get("title") == "Guide estimate",
+                "worn": worn, "draft": draft and len(items.findall("ItemSet")) == 1}
     except (ValueError, ElementTree.ParseError, KeyError, zlib.error, LookupError):
         raise Problem("Use a local PoB2 XML save or export code, up to 4 MiB.") from None
 
@@ -181,8 +188,9 @@ class Engine:
             self.close()
             raise
 
-    def load(self):
-        raw = read_file(self.build, BUILD_LIMIT, "PoB2 build")
+    def load(self, *, source=None):
+        # A staged draft can be verified in this worker before atomic replacement.
+        raw = read_file(source or self.build, BUILD_LIMIT, "PoB2 build")
         digest = hashlib.sha256(raw).digest()
         if self.digest == digest and self.proc.poll() is None:
             return self.info
@@ -194,8 +202,8 @@ class Engine:
                                          stderr=subprocess.DEVNULL, env={"LANG": "C"})
         except OSError:
             raise Problem("Missing PoB worker. Run make first.") from None
-        self.info = self._exchange(request, 30)
-        self.info["guide"] = request["guide"]
+        self.info = self._exchange({"xml": request["xml"], "equipped": request["equipped"]}, 30)
+        self.info.update(guide=request["guide"], worn=request["worn"], draft=request["draft"])
         self.digest = digest
         return self.info
 

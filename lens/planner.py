@@ -1,13 +1,18 @@
 """Convert an explicit, local Build Planner variant into an editable PoB2 draft."""
 from collections import defaultdict
+import fcntl
+import hashlib
 import io
 import json
+import os
+from pathlib import Path
 import re
+from tempfile import NamedTemporaryFile
 from xml.etree import ElementTree as ET
 import zipfile
 import zlib
 
-from .engine import BUILD_LIMIT, ITEM_LIMIT, ROOT, Problem, parse_item, read_file
+from .engine import BUILD_LIMIT, ITEM_LIMIT, ROOT, Engine, Problem, parse_build, parse_item, read_file
 
 SLOTS = {
     "Weapon1": "Weapon 1", "Offhand1": "Weapon 2", "Helm1": "Helmet",
@@ -124,18 +129,22 @@ def convert(doc, level, gem_level, main, attribute, gear, early_points=None, act
                               level="1" if i else str(min(maximum, gem_level)))
         items = ET.SubElement(root, "Items", activeItemSet="1")
         equipped = dict(guide_gear(doc, level))
+        worn = set()
         for arg in gear:
             slot, _, path = arg.partition("=")
             if not path or slot not in SLOTS.values():
                 raise Problem("Use --gear 'Weapon 1=bow.txt' or another PoB equipment slot.")
             equipped[slot] = parse_item(read_file(path, ITEM_LIMIT, "gear"))
+            worn.add(slot)
         if not equipped:
             raise Problem("No usable equipment. Add your own with --gear, especially for unique-only guides.")
         for i, text in enumerate(equipped.values(), 1):
             ET.SubElement(items, "Item", id=str(i)).text = text
         chosen = ET.SubElement(items, "ItemSet", id="1", title="Guide estimate", weaponSet="1")
         for i, slot in enumerate(equipped, 1):
-            ET.SubElement(chosen, "Slot", name=slot, itemId=str(i))
+            entry = ET.SubElement(chosen, "Slot", name=slot, itemId=str(i))
+            if slot in worn:
+                entry.set("exileLensWorn", "true")
         if act:
             config = ET.SubElement(ET.SubElement(root, "Config", activeConfigSet="1"), "ConfigSet", id="1")
             ET.SubElement(config, "Input", name="resistancePenalty", number=str(-10 * (act - 1)))
@@ -171,24 +180,20 @@ def balance(xml, stats, primary):
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def record(path, slot_name, text):
+def record(path, slot_name, text, *, worker=None, expected=None):
     """Save a manual snapshot in a Lens draft. Never edit imported PoB saves."""
-    import fcntl
-    import os
-    from pathlib import Path
-    from tempfile import NamedTemporaryFile
-    from .engine import Engine, parse_build
-
     if slot_name not in SLOTS.values():
         raise Problem("Use a gear slot such as 'Weapon 1', 'Weapon 2' or 'Ring 1'.")
     if path.is_symlink():
         raise Problem("The default draft cannot be a symlink for this operation.")
     lock = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     tmp = None
-    engine = Engine(path)
+    engine = worker or Engine(path)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
         raw = read_file(path, BUILD_LIMIT, "draft")
+        if expected is not None and hashlib.sha256(raw).digest() != expected:
+            raise Problem("Build changed. Copy the equipped item again.")
         root = ET.fromstring(parse_build(raw)["xml"])
         if root.find("Build").get("exileLensGuide") != "true" or len(root.findall("Items/ItemSet")) != 1:
             raise Problem("Only Exile Lens guide drafts support recording. Edit an imported build in PoB2.")
@@ -199,7 +204,6 @@ def record(path, slot_name, text):
         choice = next((s for s in item["swaps"] if s["slot"] == slot_name), None)
         if not choice or choice["dropsOffhand"] or item["requiredLevel"] > info["level"]:
             raise Problem("That item does not fit this slot and level. Check the build in PoB2.")
-        engine.close()
 
         items = root.find("Items")
         selected = items.find("ItemSet")
@@ -212,12 +216,12 @@ def record(path, slot_name, text):
         else:
             target = items.find(f"Item[@id='{int(slot.get('itemId'))}']")
         target.text = text
+        slot.set("exileLensWorn", "true")
         ET.indent(root)
         with NamedTemporaryFile(dir=path.parent, delete=False) as out:
             tmp = Path(out.name)
             out.write(ET.tostring(root, encoding="utf-8", xml_declaration=True))
-        engine = Engine(tmp)
-        updated = engine.load()
+        updated = engine.load(source=tmp)
         if updated["disabled"] or updated["skill"] != info["skill"]:
             raise Problem("The item would change or disable the main skill. Check it in PoB2.")
         if path.is_symlink() or raw != read_file(path, BUILD_LIMIT, "draft"):
@@ -227,7 +231,8 @@ def record(path, slot_name, text):
     except (ValueError, AttributeError, TypeError):
         raise Problem("Invalid item or draft. Re-create the draft with plan.") from None
     finally:
-        engine.close()
+        if worker is None:
+            engine.close()
         if tmp:
             tmp.unlink(missing_ok=True)
         os.close(lock)

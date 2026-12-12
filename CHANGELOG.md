@@ -1,3 +1,9 @@
+# Exile Lens 0.2.0 · 2026-12-12
+
+- Added single-press Steam PoE2 comparisons on Hyprland. Ctrl+C passes through, with a second focus check before the single clipboard request.
+- Save the visible item as worn with Super+F4 or use Super+Shift+F4 for a second slot. Only the default local guide draft can be updated.
+- Distinguish guide placeholders from saved equipment in the card. Prioritize saved slots and show short verdicts for losses, level requirements and trade-offs.
+
 # Exile Lens 0.1.0 · 2026-12-12
 
 First native Linux version. This is an independent modification of the [upstream 0.5.9 tree](https://github.com/ets-public/poe2-upgrade-checker/tree/1b3110949bb54b869265a5f767e06bd25fc7885c).

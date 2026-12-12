@@ -2,12 +2,13 @@
 import argparse
 import json
 import math
-import os
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 
-from .engine import ENGINE_REV, ITEM_LIMIT, Engine, Problem, clipboard, parse_item, read_file
+from .engine import ENGINE_REV, ITEM_LIMIT, Engine, Problem, clipboard, default_build, parse_item, read_file
 from .evaluate import assess, change, number, rank, rows
 
 
@@ -21,9 +22,9 @@ def amount(value):
 def parser():
     p = argparse.ArgumentParser(prog="exile-lens", description="Offline PoB2 gear comparisons for Wayland.",
                                 epilog="Unaffiliated with Grinding Gear Games. GPLv3 with terms in NOTICE.md.")
-    p.add_argument("--version", action="version", version=f"Exile Lens 0.1.0 · PoB2 {ENGINE_REV[:12]}")
+    p.add_argument("--version", action="version", version=f"Exile Lens 0.2.0 · PoB2 {ENGINE_REV[:12]}")
     commands = p.add_subparsers(dest="action", required=True)
-    default = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "exile-lens/build.xml"
+    default = default_build()
     for action, help_text in [
         ("check", "Compare one item file or stdin (-)."),
         ("rank", "Sort local offers by improvement per currency unit."),
@@ -43,7 +44,10 @@ def parser():
         if action == "check":
             cmd.add_argument("file")
         if action == "show":
-            cmd.add_argument("--item", metavar="FILE", help="Use a test item file and leave the clipboard alone.")
+            source = cmd.add_mutually_exclusive_group()
+            source.add_argument("--item", metavar="FILE", help="Show a test item without using the clipboard.")
+            source.add_argument("--poe-copy", action="store_true",
+                                help="Hyprland Ctrl+C passthrough. Only read if Steam PoE2 is still focused.")
             cmd.add_argument("--monitor", help="Output connector such as DP-1 (default compositor choice).")
             cmd.add_argument("--corner", choices=["top-left", "top-right", "bottom-left", "bottom-right"],
                              default="top-left")
@@ -53,6 +57,9 @@ def parser():
             cmd.add_argument("offers", nargs="+", metavar="PRICE=ITEM_FILE")
             cmd.add_argument("--budget", type=amount)
             cmd.add_argument("--currency", choices=["divine", "exalted", "chaos", "gold"], default="divine")
+    remember = commands.add_parser("remember", help="Save the visible comparison as worn in the default draft.")
+    remember.set_defaults(build=default)
+    remember.add_argument("--second", action="store_true", help="Select Ring 2 or the off-hand when ambiguous.")
     record = commands.add_parser("record", help="Update one equipped slot in the default local guide draft.")
     record.set_defaults(build=default)
     record.add_argument("slot", help="Exact slot, such as 'Weapon 1' or 'Ring 2'.")
@@ -79,6 +86,19 @@ def parser():
 
 def item_file(path):
     return parse_item(sys.stdin.buffer.read(ITEM_LIMIT + 1) if path == "-" else read_file(path, ITEM_LIMIT, "item"))
+
+
+def poe_focused():
+    # The non-consuming bind fires as the physical key reaches the game. Give
+    # Proton time to offer the text, then fail closed if focus has moved.
+    time.sleep(0.075)
+    try:
+        raw = subprocess.check_output(["hyprctl", "-j", "activewindow"], timeout=0.5,
+                                      stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        window = json.loads(raw)
+        return window.get("class") == window.get("initialClass") == "steam_app_2694490"
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return False
 
 
 def plan(args):
@@ -153,14 +173,18 @@ def run(args):
         print(f"Updated {args.slot} in the local guide draft.")
         summary(info)
         return
-    if args.action in ("show", "dismiss", "stop", "warm"):
+    if args.action in ("show", "dismiss", "stop", "warm", "remember"):
         from .session import dispatch
         msg = {"action": args.action}
+        if args.action == "remember":
+            msg["second"] = args.second
         if args.action == "show":
             if not 1 <= args.seconds <= 60 or not 0 <= args.margin <= 500:
                 raise Problem("Use 1–60 seconds and a margin of 0–500 pixels.")
+            if args.poe_copy and not poe_focused():
+                return
             msg.update(weight=args.damage_weight, monitor=args.monitor, corner=args.corner,
-                       seconds=args.seconds, margin=args.margin)
+                       seconds=args.seconds, margin=args.margin, can_save=args.item is None)
             try:
                 msg["item"] = item_file(args.item) if args.item else clipboard()
             except Problem as e:

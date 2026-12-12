@@ -114,3 +114,55 @@ class LocalSocket(unittest.TestCase):
                        dict(seconds=2000), dict(monitor=4), dict(weight=None), dict(error="a\x00")):
             self.assertFalse(valid({**packet, **change}))
         self.assertFalse(valid([]))
+
+
+class InGameShortcut(unittest.TestCase):
+    def test_confirm_focus_before_reading(self):
+        from lens.cli import run, parser
+        steam = "steam_app_2694490"
+        args = parser().parse_args(["show", "--poe-copy"])
+        with patch("lens.cli.subprocess.check_output") as focus, patch("lens.cli.clipboard") as read, \
+                patch("lens.session.dispatch") as send, patch("lens.cli.time.sleep"):
+            for response in [b"{}", b"[]", b"invalid", b'{"class":"terminal"}',
+                             json.dumps({"class": steam, "initialClass": "other"}).encode()]:
+                focus.return_value = response
+                run(args)
+            focus.side_effect = FileNotFoundError
+            run(args)
+            read.assert_not_called()
+            send.assert_not_called()
+            focus.side_effect = None
+            focus.return_value = json.dumps({"class": steam, "initialClass": steam}).encode()
+            read.return_value = parse_item(RING)
+            run(args)
+            read.assert_called_once_with()
+            self.assertEqual(send.call_args.args[1]["item"], parse_item(RING))
+            self.assertTrue(send.call_args.args[1]["can_save"])
+
+    def test_save_action_never_pastes(self):
+        from lens.cli import run, parser
+        from lens.session import valid
+        with patch("lens.cli.clipboard") as read, patch("lens.session.dispatch") as send:
+            run(parser().parse_args(["remember", "--second"]))
+            packet = send.call_args.args[1]
+            self.assertEqual(packet, {"action": "remember", "second": True})
+            self.assertTrue(valid(packet))
+            self.assertFalse(valid(dict(packet, item="unexpected")))
+            self.assertFalse(valid(dict(packet, second=1)))
+            read.assert_not_called()
+
+    def test_guides_never_outrank_worn_slots(self):
+        from lens.evaluate import headline
+        info = dict(guide=True, worn=[], level=20, disabled=False,
+                    before=dict(FullDPS=100, TotalEHP=100))
+        item = dict(name="Test", requiredLevel=1, swaps=[
+            dict(slot="Ring 1", partial=False, after=dict(FullDPS=150, TotalEHP=100)),
+            dict(slot="Ring 2", partial=False, after=dict(FullDPS=90, TotalEHP=99))])
+        self.assertEqual(headline(info, assess(info, item))[0], "Guide only")
+        info["worn"] = ["Ring 2"]
+        self.assertEqual(assess(info, item)["choices"][0]["slot"], "Ring 2")
+        self.assertEqual(headline(info, assess(info, item))[0], "Keep yours")
+        info["worn"].append("Ring 1")
+        self.assertEqual(headline(info, assess(info, item))[0], "Upgrade")
+        item["requiredLevel"] = 30
+        self.assertEqual(headline(info, assess(info, item))[0], "Needs level 30")

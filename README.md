@@ -2,7 +2,17 @@
 
 An offline Wayland overlay for Path of Exile 2 **1.0**. Compare an item with your equipped gear in the current build, including both ring slots. See the effect on damage, survival and requirements while the game keeps focus. Rank offers you found yourself by improvement per currency unit.
 
-**In game** hover an identified item, press **Ctrl+C** yourself, release the keys, then press **Super+F2**. The shortcut reads the current clipboard **once**, even if a different app owns it. A card appears for six seconds. **Super+F3** dismisses it. If copying failed, a previous item may still be on the clipboard. Check the name on the card.
+**In Steam PoE2 on Hyprland** hover identified gear and press **Ctrl+C** once. The game gets your normal copy shortcut. Exile Lens reads the clipboard once and shows a six-second comparison. Check the item name since a failed game copy can leave a previous item on the clipboard. **Super+F3** dismisses the card. **Super+F2** manually checks the clipboard from any window.
+
+### Tell the overlay what you wear
+
+If you use an Exile Lens guide draft, do this once for each equipped item and again when you change it.
+
+1. Hover the **equipped** item and press **Ctrl+C**.
+2. Check the card's item name. Press **Super+F4** while it is visible to save it as worn. The card confirms the slot. If two slots are shown, **Super+F4** saves the first and **Super+Shift+F4** the second. Use those for Ring 1 and Ring 2.
+3. Hover a **drop** and press **Ctrl+C**. The card shows the saved item's name, an upgrade verdict, damage, effective HP and the main trade-offs. A normal comparison never changes the saved gear.
+
+**Guide only** means this slot still has a placeholder or no saved item. **Worn** uses your saved item. Other equipment, skills, passives and character level still come from the draft. **PoB** uses the active equipment in your own PoB2 export. Only the default Exile Lens draft permits saving through the overlay. Saving a snapshot changes no game state.
 
 Exile Lens is an independent, substantially modified fork [based on PoE Upgrade Checker](https://github.com/ets-public/poe2-upgrade-checker). It replaces the Electron app, input helpers, updater, online services and comparison code. This is a community tool. Grinding Gear Games and the Path of Building team have not endorsed it.
 
@@ -53,7 +63,7 @@ exile-lens stats --build draft.xml
 - `--act` sets the resistance penalty and estimates fixed quest bonuses using PoB area levels. Omitting it retains PoB defaults, which may grant endgame rewards. `--only-main` omits other groups. Supports start at level one and quality at zero. Flexible attribute passives prioritize `--attribute dex` by default and can cover other requirements if points allow.
 - The importer recognizes numbered modifiers below a base name. It skips free prose, unique placeholders, flasks and charms. It does not reconstruct exact rolls, sockets, implicit values, quest choices, buffs or rotations. Supply `--gear "Ring 1=ring.txt"` and other slots as needed. A guide is always marked **Guide estimate**. Compare against a real PoB save when available.
 
-After copying a generated draft to the default path, replace its placeholders as you play. Hover an item you already wear, press Ctrl+C, then run one command manually. **record saves the copied item in the private draft**. It checks the slot in PoB, validates the new build and replaces the draft atomically. It refuses ordinary PoB exports and never acts on the game.
+As a terminal alternative to the save shortcut, use one of the following commands. **record saves the copied item in the private draft**. It checks the slot in PoB, validates the new build and replaces the draft atomically. It refuses ordinary PoB exports and never acts on the game.
 
 ```sh
 exile-lens record "Weapon 1" --clipboard
@@ -63,20 +73,9 @@ exile-lens record "Ring 1" --item left-ring.txt
 
 ## Bind in Hyprland
 
-Check for conflicts with `hyprctl binds`. For Omarchy, add these lines to `~/.config/hypr/bindings.lua` using the installed absolute path. Back up the file first.
+Check for conflicts with `hyprctl binds` and back up your user configuration. On Omarchy, paste the [Hyprland Lua bindings](packaging/hyprland.lua) into `~/.config/hypr/bindings.lua`. Replace any earlier Exile Lens block. On plain Hyprland, add the same block to your Lua config. For a Nix installation change the `local lens` line to `local lens = "exile-lens"` if the program is on PATH.
 
-```lua
-local lens = os.getenv("HOME") .. "/.local/bin/exile-lens"
-o.bind("SUPER + F2", "Compare copied gear", lens .. " show")
-o.bind("SUPER + F3", "Dismiss gear comparison", lens .. " dismiss")
-```
-
-On plain Hyprland with Lua configuration and the program on PATH, use these equivalents.
-
-```lua
-hl.bind("SUPER + F2", hl.dsp.exec_cmd("exile-lens show"))
-hl.bind("SUPER + F3", hl.dsp.exec_cmd("exile-lens dismiss"))
-```
+The copy shortcut only starts a check when both the current and initial window class match Steam PoE2 (`steam_app_2694490`). It passes the physical key through. The CLI briefly waits for Proton to offer the text, then asks `hyprctl` to confirm the game is still focused before requesting it. No clipboard monitoring or retries. If you use a different launcher, manually copy the item and press **Super+F2**.
 
 Reload with `hyprctl reload` and check `hyprctl configerrors`. Keep these as normal non-repeating binds. Never bind a timer, clipboard watcher or input macro to `show`.
 
@@ -94,7 +93,7 @@ exile-lens rank --budget 5 --currency exalted --damage-weight 60 \
   0=drop.txt 1.5=listing-a.txt 4=listing-b.txt
 ```
 
-Each candidate replaces one item in the same baseline. The card shows the best clean slot first. `check` shows all alternatives. The damage metric stays fixed across the comparison, preferring Full DPS, then minion, combined skill or total hit DPS. The default score is 60% of the relative damage change plus 40% of the relative effective HP change, both in percentage points. Set `--damage-weight` from 0 to 100. These preferences belong to Exile Lens.
+Each candidate replaces one item in the same baseline. The card prioritizes saved slots over placeholders, then the best clean comparison. `check` shows all alternatives. The damage metric stays fixed across the comparison, preferring Full DPS, then minion, combined skill or total hit DPS. The default score is 60% of the relative damage change plus 40% of the relative effective HP change, both in percentage points. Set `--damage-weight` from 0 to 100. These preferences belong to Exile Lens.
 
 **Upgrade** requires a score above 0.05 and no detected warnings. **Review** flags missing numbers, an inactive main skill, unmet requirements, lost resistance, speed or off-hand, skipped modifiers, or a damage or EHP loss beyond the 0.05% tolerance. An improvement below the threshold is a **Sidegrade**. Review the individual stats for breakpoints, ailment avoidance, maximum hits and effects PoB cannot model. PoB scenarios cannot guarantee in-game damage.
 
@@ -105,7 +104,7 @@ Each candidate replaces one item in the same baseline. The card shows the best c
 - `make unit` runs Python-only tests. `make test` includes the sandbox and [independent upstream comparisons](tests/reference.lua). Run `bash tests/wayland.sh` for a disposable two-output fullscreen session with Sway, foot, jq and wl-clipboard. This uses a separate clipboard.
 - [Audit and architecture](docs/AUDIT.md) covers removed functionality, privacy boundaries and the [retired dependency inventory](docs/npm-inventory.md). [Verification notes](docs/VERIFICATION.md) document what was tested and what remains uncertain.
 - Pinned inputs live in [sources.json](sources.json) and [flake.lock](flake.lock). There is no updater. Check the diff before taking a new revision. Rebuild, retest, stop the old session and reinstall. When changing source hashes, use a fresh checkout or fresh archive cache.
-- To uninstall, stop the session, remove the two bindings and reload. Remove the dedicated user installation directory and symlink, or remove the Nix profile entry. Keep or delete your private draft separately.
+- To uninstall, stop the session, remove the Exile Lens binding block and reload. Remove the dedicated user installation directory and symlink, or remove the Nix profile entry. Keep or delete your private draft separately.
 
 ## License and credits
 

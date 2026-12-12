@@ -26,6 +26,7 @@ build/worker: native/host.c build/utf8/.ready
 unit:
 	$(PYTHON) -B -m unittest discover -v -s tests -p 'test_*.py'
 test: all unit build/lua-utf8.so
+	env -u LUA_INIT luajit tests/bindings.lua
 	$(PYTHON) -B -m unittest discover -v -s tests -p 'integration*.py'
 
 install: all
@@ -33,6 +34,7 @@ install: all
 	install -m755 exile-lens "$(LIBDIR)/"
 	install -m644 LICENSE NOTICE.md README.md sources.json "$(LIBDIR)/"
 	install -m644 docs/*.md "$(LIBDIR)/docs/"
+	install -m644 packaging/hyprland.lua "$(LIBDIR)/docs/"
 	install -m644 lens/*.py "$(LIBDIR)/lens/"
 	install -m755 build/worker "$(LIBDIR)/build/"
 	install -m644 build/catalog.json "$(LIBDIR)/build/"

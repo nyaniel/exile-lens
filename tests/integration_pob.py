@@ -120,7 +120,12 @@ class Upstream(unittest.TestCase):
             self.assertIn("Gale Reach", draft.read_text())
             self.assertNotIn("private", draft.read_text())
             self.assertEqual(updated["skill"], "Lightning Arrow")
+            self.assertEqual(updated["worn"], ["Weapon 2"])
             self.assertEqual(draft.stat().st_mode & 0o777, 0o600)
+            saved = draft.read_bytes()
+            with self.assertRaisesRegex(Problem, "changed"):
+                record(draft, "Weapon 2", gear("quiver"), expected=b"stale")
+            self.assertEqual(draft.read_bytes(), saved)
 
 
 class Isolation(unittest.TestCase):

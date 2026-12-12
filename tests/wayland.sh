@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 app=${1:-./exile-lens}
 runtime=$(mktemp -d)
 export XDG_RUNTIME_DIR=$runtime
+export XDG_CONFIG_HOME="$runtime/config-home"
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE
 export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman XDG_CURRENT_DESKTOP=sway
 cat > "$runtime/config" <<'CONF'
@@ -46,7 +47,9 @@ wl-copy --foreground --type text/plain < tests/fixtures/ring.txt &
 owner=$!
 sleep .2
 kill -0 "$owner"
-build=tests/fixtures/spark.xml
+mkdir -p "$XDG_CONFIG_HOME/exile-lens"
+build="$XDG_CONFIG_HOME/exile-lens/build.xml"
+sed 's/<Build level=/<Build exileLensGuide="true" level=/' tests/fixtures/spark.xml > "$build"
 trace="$runtime/trace"
 WAYLAND_DEBUG=client "$app" show --build "$build" --corner top-right --monitor HEADLESS-2 --seconds 18 2>"$trace" &
 lens=$!
@@ -59,16 +62,32 @@ done
 [[ $(grep -c 'set_margin(42, 42, 0, 0)' "$trace") -ge 2 ]]
 [[ $(focused) == "$window" ]]
 wl-paste -n | cmp tests/fixtures/ring.txt -
+# Change clipboard owner before saving. Remember must use the visible card.
+wl-copy --foreground --type text/plain < tests/fixtures/quiver.txt &
+next_owner=$!
+wait "$owner" || true
+owner=$next_owner
+"$app" remember --second
+for i in {1..150}; do
+    grep -q 'exileLensWorn="true"' "$build" && break
+    sleep .1
+done
+grep -q 'name="Ring 2" itemId="2" exileLensWorn="true"' "$build"
+grep -q 'Storm Coil' "$build"
+wl-paste -n | cmp tests/fixtures/quiver.txt -
+cp "$build" "$runtime/saved"
 "$app" dismiss --build "$build"
 "$app" show --build "$build" --item tests/fixtures/bow.txt --corner bottom-left --monitor HEADLESS-1 --seconds 1
 sleep 1.6
+"$app" remember
 [[ $(focused) == "$window" ]]
 "$app" stop --build "$build"
 wait "$lens"
 lens=
+cmp "$build" "$runtime/saved"
 grep -q 'get_layer_surface(.*3, "exile-lens")' "$trace"
 grep -q 'set_keyboard_interactivity(0)' "$trace"
 grep -q 'set_margin(0, 0, 42, 42)' "$trace"
 grep -q 'set_input_region(wl_region' "$trace"
 ! grep -Eq 'Traceback|CRITICAL|set_keyboard_interactivity\([12]\)' "$trace" || exit 1
-echo "PASS · private Wayland clipboard, fullscreen focus, two outputs, layer and input policy"
+echo "PASS · private clipboard, save visible ring, fullscreen focus, two outputs, layer and input policy"

@@ -57,11 +57,34 @@ def assess(info, item, weight=60):
             verdict = "Upgrade"
         else:
             verdict = "Sidegrade"
-        choices.append({**swap, "dps": dps, "ehp": ehp, "score": score,
+        reference = "export"
+        if info.get("guide"):
+            reference = "worn" if swap["slot"] in info.get("worn", ()) else "guide"
+        choices.append({**swap, "dps": dps, "ehp": ehp, "score": score, "reference": reference,
                         "issues": issues, "verdict": verdict})
-    # Prefer a clean alternative, then the highest score. Keep every legal swap.
-    choices.sort(key=lambda c: (bool(c["issues"]), c["score"] is None, -(c["score"] or 0), c["slot"]))
-    return {"name": item["name"], "metric": key, "choices": choices}
+    # An unrecorded second ring must never displace a known comparison.
+    choices.sort(key=lambda c: (c["reference"] == "guide", bool(c["issues"]),
+                                c["score"] is None, -(c["score"] or 0), c["slot"]))
+    return {"name": item["name"], "metric": key, "choices": choices, "level": item["requiredLevel"]}
+
+
+def headline(info, result):
+    """Short overlay verdict, without treating a guide placeholder as worn."""
+    best = result["choices"][0]
+    if best["reference"] == "guide":
+        return "Guide only", "warn"
+    if result["level"] > info["level"]:
+        return f"Needs level {result['level']}", "warn"
+    if best["verdict"] == "Upgrade":
+        return "Upgrade", "good"
+    if best["verdict"] == "Sidegrade":
+        return "Sidegrade", "muted"
+    if best["score"] is not None and not best["partial"]:
+        if max(best["dps"], best["ehp"]) <= 0.05 and min(best["dps"], best["ehp"]) < -0.05:
+            return "Keep yours", "loss"
+        if best["dps"] * best["ehp"] < 0:
+            return "Trade-off", "warn"
+    return "Review", "warn"
 
 
 def rank(items, budget):
