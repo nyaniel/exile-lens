@@ -160,7 +160,7 @@ class Overlay:
                 grid.attach(self.label(text, style, 1 if j else 0), j, i, 1, 1)
         self.card.append(grid)
         for other in result["choices"][1:]:
-            if other["reference"] == "worn":
+            if not matching and other["reference"] == "worn":
                 self.card.append(self.label(f"{other['slot']}   ·   DPS {change(other['dps'])}    "
                                             f"EHP {change(other['ehp'])}   ·   {other['verdict']}", "muted"))
         for issue in best["issues"][:3]:

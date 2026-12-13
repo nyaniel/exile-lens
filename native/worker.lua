@@ -66,7 +66,7 @@ local function skippedMod(item)
     end
 end
 
-local calc, weaponSet
+local calc, weaponSet, baseline
 local function loadExport(request)
     loadBuildFromXML(request.xml, "Local export")
     runCallback("OnFrame")
@@ -80,9 +80,10 @@ local function loadExport(request)
     end
     local base
     calc, base = build.calcsTab:GetMiscCalculator()
+    baseline = snapshot(base)
     local effect = env.player.mainSkill.activeEffect
     return {
-        before = snapshot(base), skill = effect.grantedEffect.name,
+        before = baseline, skill = effect.grantedEffect.name,
         level = build.characterLevel, weaponSet = weaponSet, tree = build.spec.treeVersion,
         class = build.spec.curClassName, itemSet = tab.activeItemSetId, disabled = effect.statSet.skillFlags.disable or false
     }
@@ -100,6 +101,35 @@ local function dropsOffhand(tab, name, item)
     return not tab.IsItemValidForSlot(view, current, off, {[name] = {selItemId = -1}})
 end
 
+-- PoB's slot picker allows a sceptre in either hand, including opposite
+-- another sceptre. Only offer a replacement that leaves at most one.
+local function doubleSceptre(tab, name, item)
+    if item.type ~= "Sceptre" or not name:match("^Weapon [12]") then return false end
+    local other = name:gsub("^Weapon ([12])", { ["1"]="Weapon 2", ["2"]="Weapon 1" })
+    local peer = tab.slots[other]
+    local equipped = peer and tab.items[peer.selItemId]
+    return equipped and equipped.type == "Sceptre"
+end
+
+-- In this PoB revision CalcSetup's repItem path looks up oneHand in
+-- weaponTypeInfo, which has no Sceptre entry. That loses even a legal
+-- focus or shield. Let PoB calculate the equipped pair via a private view
+-- of the slot instead. Keep the real build, item list and slots intact.
+local function equippedMainHand(tab, name, item)
+    local slot = setmetatable({selItemId = -1}, {__index = tab.slots[name]})
+    local view = setmetatable({
+        slots = setmetatable({[name] = slot}, {__index = tab.slots}),
+        items = setmetatable({[-1] = item}, {__index = tab.items}),
+        orderedSlots = {},
+    }, {__index = tab})
+    for i, existing in ipairs(tab.orderedSlots) do
+        view.orderedSlots[i] = existing.slotName == name and slot or existing
+    end
+    local shadow = setmetatable({itemsTab = view}, {__index = build})
+    local _, output = build.calcsTab.calcs.getMiscCalculator(shadow)
+    return output
+end
+
 local function evaluate(raw, crafting)
     local tab = build.itemsTab
     local item = new("Item"):Item(raw)
@@ -111,7 +141,8 @@ local function evaluate(raw, crafting)
     local slots, matching = {}, {}
     for name, slot in pairs(tab.slots) do
         if not slot.inactive and (not slot.weaponSet or slot.weaponSet == weaponSet)
-                and (slot.weaponSet or slot.shown()) and tab:IsItemValidForSlot(item, name) then
+                and (slot.weaponSet or slot.shown()) and tab:IsItemValidForSlot(item, name)
+                and not doubleSceptre(tab, name, item) then
             table.insert(slots, name)
             local equipped = tab.items[slot.selItemId]
             if item.limit and (item.rarity == "UNIQUE" or item.rarity == "RELIC")
@@ -128,13 +159,21 @@ local function evaluate(raw, crafting)
     for _, name in ipairs(slots) do
         local current = tab.items[tab.slots[name].selItemId]
         local omitted = skipped or (current and skippedMod(current))
-        local output = calc({ repSlotName = name, repItem = item }, true)
+        -- XML can retain Unicode punctuation that Item() normalises on paste.
+        local same = current and (current.raw == raw or current.raw == item.raw) or false
+        local drops = dropsOffhand(tab, name, item)
+        local after
+        if same then
+            after = baseline
+        elseif item.type == "Sceptre" and name:match("^Weapon 1") and not drops then
+            after = snapshot(equippedMainHand(tab, name, item))
+        else
+            after = snapshot(calc({repSlotName = name, repItem = item}, true))
+        end
         table.insert(swaps, {
             slot = name, replacing = current and current.name or "Empty",
-            after = snapshot(output), dropsOffhand = dropsOffhand(tab, name, item),
+            after = after, dropsOffhand = drops, sameItem = same,
             partial = omitted ~= nil, skippedMod = omitted,
-            -- XML can retain Unicode punctuation that Item() normalises on paste.
-            sameItem = current and (current.raw == raw or current.raw == item.raw) or false,
         })
     end
     local result = { name = item.name, requiredLevel = item.requirements.level or 0,

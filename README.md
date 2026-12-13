@@ -28,6 +28,8 @@ If you use an Exile Lens guide draft, do this once for each equipped item and ag
 2. Once the card shows the right item, tap **Mouse Forward** to save it as worn. When two slots are shown, use **Shift+Forward** for the second one, such as Ring 2.
 3. For **drops**, tap **Back** alone. The card shows the saved item's name, an upgrade verdict, damage, effective HP and the main trade-offs. Comparing never changes the saved gear.
 
+Rechecking the saved item shows **Matches worn** with zero change. An exact match takes priority over the benefit of putting a second copy in another slot. If you already use a sceptre, another sceptre replaces it in the same hand. Your compatible focus or shield stays equipped. When changing which hand holds the sceptre, save the replacement in its old slot first.
+
 **When you level up**, tap **Shift+Back** once in PoE2. **Ctrl+Back** lowers the draft level by one. If the card says **Needs level**, set the draft to your actual character level. The card recalculates from the same item and enables saving when you meet the requirement. You can also set an exact level from a terminal with `exile-lens level 25`. These actions only change the default guide draft's character level. Gems, passives, quests and equipment stay as saved. Copied gear specifies the minimum level to equip it. Your character level never syncs automatically.
 
 Keyboard controls still work. **Ctrl+C** compares in PoE2. **Super+F4** saves the visible item and **Super+Shift+F4** saves it in the second slot. **Super+F3** dismisses the card. **Super+F2** manually checks the clipboard from any window.

@@ -15,10 +15,33 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD_LIMIT = 4 * 1024 * 1024
 ITEM_LIMIT = 16 * 1024
 ENGINE_REV = json.loads((ROOT / "sources.json").read_text())["engine"]["url"].split("/")[-1]
+GRANTED_LEVEL = re.compile(
+    r"^Grants Skill: Level ([1-9][0-9]?) ([A-Za-z][A-Za-z ']{0,79}) \(Max Level ([1-9][0-9]?)\)(?=\r?$)", re.M)
 
 
 class Problem(Exception):
     """Safe to show to the player. Never include clipboard or export data."""
+
+
+def _pob_item(text):
+    # PoB expects the source cap and applies character/attribute requirements
+    # itself. A literal "(Max Level N)" becomes part of the skill name.
+    def granted(match):
+        if int(match[1]) <= int(match[3]) <= 20:
+            return f"Grants Skill: Level {match[3]} {match[2]}"
+        return match[0]
+
+    return GRANTED_LEVEL.sub(granted, text)
+
+
+def _pob_xml(xml):
+    if " (Max Level " not in xml:
+        return xml
+    root = ElementTree.fromstring(xml)
+    for item in root.findall("Items/Item"):
+        if item.text:
+            item.text = _pob_item(item.text)
+    return ElementTree.tostring(root, encoding="unicode")
 
 
 def default_build():
@@ -202,7 +225,7 @@ class Engine:
                                          stderr=subprocess.DEVNULL, env={"LANG": "C"})
         except OSError:
             raise Problem("Missing PoB worker. Run make first.") from None
-        self.info = self._exchange({"xml": request["xml"], "equipped": request["equipped"]}, 30)
+        self.info = self._exchange({"xml": _pob_xml(request["xml"]), "equipped": request["equipped"]}, 30)
         self.info.update(guide=request["guide"], worn=request["worn"], draft=request["draft"])
         self.digest = digest
         return self.info
@@ -210,7 +233,7 @@ class Engine:
     def compare(self, item, *, crafting=False):
         if not self.info:
             self.load()
-        result = self._exchange({"item": item, "crafting": crafting}, 10)
+        result = self._exchange({"item": _pob_item(item.split("\nNote:", 1)[0]), "crafting": crafting}, 10)
         if "error" in result:
             raise Problem(ERRORS[result["error"]])
         return result

@@ -1,3 +1,8 @@
+# Exile Lens 0.3.2 · 2026-12-13
+
+- Rechecking saved gear prioritizes the worn slot and shows zero change. A hypothetical second copy cannot win the comparison.
+- Compare a sceptre in its existing hand, retain a compatible focus or shield and reject a second sceptre. Read the level cap on granted skills from copied gear.
+
 # Exile Lens 0.3.1 · 2026-12-13
 
 - List and switch class drafts with `exile-lens switch`. Each class keeps its saved equipment, guide settings and level.

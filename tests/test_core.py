@@ -8,7 +8,7 @@ from unittest.mock import patch
 import zipfile
 import zlib
 
-from lens.engine import BUILD_LIMIT, ITEM_LIMIT, Problem, clipboard, parse_build, parse_item
+from lens.engine import BUILD_LIMIT, ITEM_LIMIT, Problem, _pob_item, _pob_xml, clipboard, parse_build, parse_item
 from lens.evaluate import assess, rank
 from lens.planner import balance, switch, variant
 
@@ -39,6 +39,16 @@ class Validation(unittest.TestCase):
 
     def test_crlf(self):
         self.assertEqual(parse_item(RING.replace(b"\n", b"\r\n")), parse_item(RING))
+
+    def test_granted_skill_cap_only_in_worker_input(self):
+        line = "Grants Skill: Level 2 Skeletal Warrior Minion (Max Level 4)"
+        expected = "Grants Skill: Level 4 Skeletal Warrior Minion"
+        self.assertEqual(_pob_item(line), expected)
+        for other in (line + " (implicit)", line.replace("Level 4", "Level 1"),
+                      line.replace("Level 4", "Level 21"), "Note: " + line):
+            self.assertEqual(_pob_item(other), other)
+        xml = f"<Root><Items><Item>{line}</Item></Items><Notes>{line}</Notes></Root>"
+        self.assertEqual(_pob_xml(xml), xml.replace(line, expected, 1))
 
     def test_clipboard_once_even_on_error(self):
         for raw in (RING, b"secret"):
@@ -118,6 +128,15 @@ class Decisions(unittest.TestCase):
         self.assertEqual(self.result(MinionDPS=25)["choices"][0]["dps"], 25)
         self.base.update(MinionDPS=0, CombinedDPS=0)
         self.assertIsNone(self.result(CombinedDPS=300)["choices"][0]["score"])
+
+    def test_exact_match_precedes_a_better_second_slot(self):
+        info = dict(self.info, guide=True, worn=["Ring 1", "Ring 2"])
+        swaps = [dict(slot="Ring 1", after=dict(self.base, FullDPS=180), partial=False),
+                 dict(slot="Ring 2", after=self.base, sameItem=True, partial=True)]
+        result = assess(info, dict(name="Band", requiredLevel=1, swaps=swaps))
+        self.assertEqual(result["choices"][0]["slot"], "Ring 2")
+        self.assertEqual(result["choices"][0]["verdict"], "Matches worn")
+        self.assertFalse(rank([(1, 0, result)], None)[0]["eligible"])
 
     def test_rank_excludes_risk_and_expensive(self):
         result = rank([(1, 4, self.result()), (2, 2, self.result()), (3, 0, self.result()),

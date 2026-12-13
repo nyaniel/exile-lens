@@ -17,6 +17,12 @@ Run `make test` from the repository. The first build fetches only the source pin
 
 The control exercises upstream behavior on trusted, synthetic data outside the application sandbox. Do not run arbitrary third-party saves through that test harness. This is parity testing with PoB. It cannot verify GGG's internal formulas or guarantee coverage of all skills, rare mechanics, jewels, buffs or special equipment.
 
+### Sceptres and repeated checks
+
+The pinned [slot picker](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/86854871610bb027d672a9a6076dba260398d9b2/src/Classes/ItemsTab.lua#L2712-L2737) accepts a sceptre opposite another sceptre. Exile Lens excludes that pair in either order, following the [game's one-sceptre restriction](https://poe2db.tw/us/Sceptres). The [replacement calculation](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/86854871610bb027d672a9a6076dba260398d9b2/src/Modules/CalcSetup.lua#L1269-L1281) can also drop a legal off-hand because the weapon type table lacks a sceptre entry. For compatible main-hand sceptre swaps, the worker passes a private view of the equipped slot to PoB's full calculator. It returns the unchanged baseline for a matching item.
+
+[The sceptre test](../tests/integration_sceptre.py) checks a save, an immediate recheck, a swap back and a subsequent recheck in the same session. It compares the results with a fresh upstream equip, including the focus's cold resistance, energy shield and the character's Spirit. It also exercises an off-hand sceptre in set 3. A copied skill line with a displayed level and a maximum is sent to PoB with the maximum as the [source level](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/86854871610bb027d672a9a6076dba260398d9b2/src/Modules/CalcSetup.lua#L2236-L2245). PoB applies character and attribute requirements. This conversion affects only calculator input.
+
 ## Crafting previews
 
 The app evaluates a small set of independent examples for the preferred slot. It never assumes an orb lands the suggested modifier. Spawn weights indicate eligibility only. No prices, trade requests, outcomes from a sequence of crafts or expected financial returns enter the decision.
@@ -28,6 +34,8 @@ The app evaluates a small set of independent examples for the preferred slot. It
 - [Craft tests](../tests/integration_crafting.py) compare advanced-copy previews to hand-written, independently equipped items in stock PoB for a magic addition, rare addition, fire resistance loss, low and high roll values and bow quality. Additional cases cover slots, group and level restrictions, a full rare, protected items, uncertain metadata, and saving only the original text. The fullscreen test also displays an expanded crafting card with two saved rings.
 
 ## Desktop and package checks
+
+For 0.3.2 on Arch, all 22 unit tests, 12 integration tests, the Lua binding check and the installed fullscreen Wayland test passed. A separate run on a private display checked two sceptres in a temporary Witch draft. Each item matched its own saved slot, and the two opposite comparisons kept the focus equipped. The final recorded gear matched the starting gear. The live game and the live clipboard were untouched.
 
 For 0.3.1 on Arch, 20 unit tests and ten PoB and isolation tests passed alongside the Lua binding test. The class switch test loads two different drafts, changes a level and verifies the complete outgoing files byte for byte. A separate installed run on a private two-output Wayland display switched classes while a card was open, attempted a stale save, displayed another comparison, switched back and compared the files. Both drafts, the test clipboard and fullscreen focus were preserved. An Act 1 planner import rejected an unintended fallback to Punch and loaded Unearth and Skeletal Arsonist Minion when selected explicitly at their respective test levels.
 

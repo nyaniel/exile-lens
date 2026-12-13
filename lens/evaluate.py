@@ -62,12 +62,13 @@ def assess(info, item, weight=60):
         reference = "export"
         if info.get("guide"):
             reference = "worn" if swap["slot"] in info.get("worn", ()) else "guide"
-        if reference == "worn" and swap.get("sameItem") and item["requiredLevel"] <= info["level"]:
+        if reference != "guide" and swap.get("sameItem") and item["requiredLevel"] <= info["level"]:
             verdict = "Matches worn"
         choices.append({**swap, "dps": dps, "ehp": ehp, "score": score, "reference": reference,
                         "issues": issues, "verdict": verdict})
-    # An unrecorded second ring must never displace a known comparison.
-    choices.sort(key=lambda c: (c["reference"] == "guide", bool(c["issues"]),
+    # The item already in use wins over a hypothetical second copy, even
+    # when it has a parsing warning or the other ring is much weaker.
+    choices.sort(key=lambda c: (c["reference"] == "guide", not c.get("sameItem"), bool(c["issues"]),
                                 c["score"] is None, -(c["score"] or 0), c["slot"]))
     return {"name": item["name"], "metric": key, "choices": choices, "level": item["requiredLevel"]}
 
