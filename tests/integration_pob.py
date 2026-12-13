@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from lens.engine import Engine, Problem, ROOT, parse_item
-from lens.planner import convert, record, set_level
+from lens.planner import convert, record, set_level, switch
 from lens.evaluate import assess, headline
 
 DATA = ROOT / "tests/fixtures"
@@ -129,6 +129,32 @@ class Upstream(unittest.TestCase):
             with self.assertRaisesRegex(Problem, "changed"):
                 record(draft, "Weapon 2", gear("quiver"), expected=b"stale")
             self.assertEqual(draft.read_bytes(), saved)
+
+    def test_switch_keeps_profiles_separate(self):
+        witch = convert(dict(ascendancy="Witch1", passives=[],
+                             skills=[dict(id="Metadata/Items/Gem/SkillGemUnearth")],
+                             inventory_slots=[dict(inventory_id="Weapon1", additional_text="Withered Wand")]),
+                        1, 1, "Unearth", "int", [], early_points=0, act=1)
+        with tempfile.TemporaryDirectory() as d:
+            draft = Path(d, "build.xml")
+            folder = Path(d, "profiles")
+            folder.mkdir()
+            target = folder / "witch.xml"
+            target.write_bytes(witch)
+            draft.write_text(archer())
+            record(draft, "Weapon 2", gear("quiver"))
+            ranger = draft.read_bytes()
+            self.assertEqual(switch(draft), ("ranger", ["witch"]))
+            self.assertEqual(switch(draft, "Witch"), ("witch", None))
+            self.assertEqual(draft.read_bytes(), witch)
+            self.assertEqual((folder / "ranger.xml").read_bytes(), ranger)
+            self.assertFalse(target.exists())
+            self.assertEqual(set_level(draft, 2)["skill"], "Unearth")
+            changed = draft.read_bytes()
+            self.assertEqual(switch(draft, "ranger"), ("ranger", None))
+            self.assertEqual(draft.read_bytes(), ranger)
+            self.assertEqual(target.read_bytes(), changed)
+            self.assertEqual(switch(draft, "ranger"), ("ranger", None))
 
     def test_level_change_then_save_bow(self):
         bow = """Item Class: Bows

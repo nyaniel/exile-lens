@@ -23,7 +23,7 @@ def amount(value):
 def parser():
     p = argparse.ArgumentParser(prog="exile-lens", description="Offline PoB2 gear comparisons for Wayland.",
                                 epilog="Unaffiliated with Grinding Gear Games. GPLv3 with terms in NOTICE.md.")
-    p.add_argument("--version", action="version", version=f"Exile Lens 0.3.0 · PoB2 {ENGINE_REV[:12]}")
+    p.add_argument("--version", action="version", version=f"Exile Lens 0.3.1 · PoB2 {ENGINE_REV[:12]}")
     commands = p.add_subparsers(dest="action", required=True)
     default = default_build()
     for action, help_text in [
@@ -60,6 +60,9 @@ def parser():
             cmd.add_argument("offers", nargs="+", metavar="PRICE=ITEM_FILE")
             cmd.add_argument("--budget", type=amount)
             cmd.add_argument("--currency", choices=["divine", "exalted", "chaos", "gold"], default="divine")
+    switch = commands.add_parser("switch", help="List guide drafts or switch to a saved class, keeping each class's gear.")
+    switch.set_defaults(build=default)
+    switch.add_argument("profile", metavar="CLASS", nargs="?", help="Saved class name, for example witch.")
     remember = commands.add_parser("remember", help="Save the visible comparison as worn in the default draft.")
     remember.set_defaults(build=default)
     remember.add_argument("--second", action="store_true", help="Select Ring 2 or the off-hand when ambiguous.")
@@ -127,8 +130,12 @@ def plan(args):
             if adjusted != xml:
                 tmp.write_bytes(adjusted)
                 info = engine.load()
-            if args.main and args.main.casefold() != info["skill"].casefold():
-                raise Problem("PoB could not activate that main skill. Check the variant and weapon.")
+            # PoB can silently select Punch for a weapon-granted planner gem.
+            # Summon effects may also include " Minion" after the gem name.
+            actual = info["skill"].casefold()
+            if (info["disabled"] or actual == "punch"
+                    or (args.main and args.main.casefold() not in (actual, actual.removesuffix(" minion")))):
+                raise Problem("PoB could not activate the main skill. Check the weapon or choose --main explicitly.")
             with args.out.open("xb") as out:
                 out.write(adjusted)
         finally:
@@ -179,6 +186,20 @@ def run(args):
         raise Problem("Damage weight must be between 0 and 100.")
     if args.action == "plan":
         return plan(args)
+    if args.action == "switch":
+        from .planner import switch
+        active, saved = switch(args.build, args.profile)
+        if saved is None:
+            # Hide any previous comparison. The next check loads the changed draft.
+            from .session import dispatch
+            try:
+                dispatch(args.build, {"action": "dismiss"})
+            except (Problem, OSError):
+                pass  # The CLI also works outside a Wayland session.
+        print(f"Active · {active.title()}")
+        for name in saved or []:
+            print(f"{name.title()} · exile-lens switch {name}")
+        return
     if args.action == "level":
         from .planner import set_level
         summary(set_level(args.build, args.level))

@@ -10,7 +10,7 @@ import zlib
 
 from lens.engine import BUILD_LIMIT, ITEM_LIMIT, Problem, clipboard, parse_build, parse_item
 from lens.evaluate import assess, rank
-from lens.planner import balance, variant
+from lens.planner import balance, switch, variant
 
 DATA = Path(__file__).parent / "fixtures"
 XML = (DATA / "spark.xml").read_bytes()
@@ -66,6 +66,28 @@ class Validation(unittest.TestCase):
             with self.assertRaises(Problem):
                 variant(path, 3)
             self.assertFalse(Path(d, "evil.build").exists())
+
+    def test_switch_rejects_unsafe_profiles_without_changing_the_draft(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "build.xml")
+            folder = Path(d, "profiles")
+            folder.mkdir()
+            saved = folder / "witch.xml"
+            draft = XML.replace(b"<Build ", b'<Build exileLensGuide="true" ')
+            path.write_bytes(draft)
+            for name in ("../witch", "witch", "/tmp/test", "", "witch.xml"):
+                with self.assertRaises(Problem):
+                    switch(path, name)
+            saved.symlink_to(path)
+            with self.assertRaises(Problem):
+                switch(path, "witch")
+            saved.unlink()
+            for bad in (draft, XML, b"bad"):
+                saved.write_bytes(bad)
+                with self.assertRaises(Problem):
+                    switch(path, "witch")
+            self.assertEqual(path.read_bytes(), draft)
+            self.assertFalse((folder / "ranger.xml").exists())
 
     def test_attribute_budget(self):
         xml = b'<PathOfBuilding2><Tree><Spec><Overrides><AttributeOverride dexNodes="1,2,3"/></Overrides></Spec></Tree></PathOfBuilding2>'

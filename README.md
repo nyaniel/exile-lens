@@ -91,6 +91,22 @@ exile-lens record "Weapon 2" --item quiver.txt
 exile-lens record "Ring 1" --item left-ring.txt
 ```
 
+### Switch between classes
+
+With a guide draft already active, keep a separate draft for each other class in the adjacent `profiles` directory. Use the lowercase class name for its filename. For example, to add a Witch alongside a Ranger, use the following once with an appropriate guide.
+
+```sh
+profiles="${XDG_CONFIG_HOME:-$HOME/.config}/exile-lens/profiles"
+install -d -m700 "$profiles"
+exile-lens plan witch.zip --variant 1 --level 1 --gem-level 1 --act 1 \
+  --attribute int --early-points 0 --main Unearth --only-main --out "$profiles/witch.xml"
+exile-lens switch witch
+```
+
+Run `exile-lens switch` to list the active class and saved alternatives. Use `exile-lens switch ranger` to return. The active file is always `build.xml`. Each switch stores the outgoing file with its current level and equipment, checks the requested profile in PoB and makes it active. The next item check uses the new class. The old comparison cannot save gear into the new draft.
+
+Keep one draft per class. Use ordinary files on the same filesystem. Switching refuses conflicting filenames, symlinks and ordinary PoB saves. If a weapon-granted skill would fall back to Punch at import, choose an available gem with `--main`. Changing levels does not switch skills or advance to a later guide stage.
+
 ## Bind in Hyprland
 
 Check for conflicts with `hyprctl binds` and back up your user configuration. On Omarchy, paste the [Hyprland Lua bindings](packaging/hyprland.lua) into `~/.config/hypr/bindings.lua`. Replace any earlier Exile Lens block. On plain Hyprland, add the same block to your Lua config. For a Nix installation change the `local lens` line to `local lens = "exile-lens"` if the program is on PATH.

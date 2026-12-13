@@ -180,6 +180,72 @@ def balance(xml, stats, primary):
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+def _draft_class(raw):
+    parsed = parse_build(raw)
+    if not parsed["draft"]:
+        raise Problem("Only single-set Exile Lens drafts support switching. Open PoB exports with --build.")
+    name = ET.fromstring(parsed["xml"]).find("Build").get("className", "").lower()
+    if not re.fullmatch("[a-z]{1,32}", name):
+        raise Problem("Missing or invalid character class in the guide draft.")
+    return name
+
+
+def switch(path, name=None):
+    """Keep build.xml active and park each other class in profiles/<class>.xml."""
+    folder = path.parent / "profiles"
+    if path.is_symlink() or folder.is_symlink():
+        raise Problem("Use a regular draft and profiles directory.")
+    lock = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        # Serialize with record and level changes, including the overlay worker.
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        raw = read_file(path, BUILD_LIMIT, "active draft")
+        current = _draft_class(raw)
+        if name is None:
+            saved = sorted(p.stem for p in folder.glob("*.xml")
+                           if re.fullmatch("[a-z]{1,32}", p.stem) and not p.is_symlink() and p.is_file())
+            return current, saved
+        name = name.lower()
+        if name == current:
+            return current, None
+        if not re.fullmatch("[a-z]{1,32}", name):
+            raise Problem("Use a class name such as witch or ranger.")
+        target = folder / (name + ".xml")
+        outgoing = folder / (current + ".xml")
+        if target.is_symlink() or not target.is_file():
+            raise Problem("No saved draft for that class. Run exile-lens switch to list classes.")
+        data = read_file(target, BUILD_LIMIT, "saved draft")
+        if _draft_class(data) != name:
+            raise Problem("Saved class does not match the profile filename.")
+        engine = Engine(target)
+        try:
+            info = engine.load()
+            if (engine.digest != hashlib.sha256(data).digest() or info["class"].lower() != name
+                    or info["disabled"] or info["skill"] == "Punch" or not info["draft"]):
+                raise Problem("Check the saved class and main skill in PoB2.")
+        finally:
+            engine.close()
+        if (path.is_symlink() or target.is_symlink() or raw != read_file(path, BUILD_LIMIT, "active draft")
+                or data != read_file(target, BUILD_LIMIT, "saved draft")):
+            raise Problem("A draft changed during the switch. Try again.")
+        # Link first so the old file remains available across the atomic rename.
+        # Never overwrite another saved draft. A retry can reuse the same link.
+        try:
+            os.link(path, outgoing, follow_symlinks=False)
+        except FileExistsError:
+            if outgoing.is_symlink() or not outgoing.samefile(path):
+                raise Problem("Another saved draft already uses the active class name.")
+        try:
+            target.replace(path)
+        except OSError:
+            if not outgoing.is_symlink() and outgoing.samefile(path):
+                outgoing.unlink()
+            raise
+        return name, None
+    finally:
+        os.close(lock)
+
+
 def _edit_draft(path, edit, *, worker=None, expected=None):
     """Validate one local change with PoB before replacing a guide draft."""
     if path.is_symlink():

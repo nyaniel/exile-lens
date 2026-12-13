@@ -1,3 +1,8 @@
+# Exile Lens 0.3.1 · 2026-12-13
+
+- List and switch class drafts with `exile-lens switch`. Each class keeps its saved equipment, guide settings and level.
+- Catch PoB's fallback to Punch during guide imports. Recognize minion skills when the calculated skill name adds “Minion” to the gem name.
+
 # Exile Lens 0.3.0 · 2026-12-13
 
 - Added conservative crafting advice to magic and rare comparisons. See open affixes, sample additions, quality gains, random removal risks and numeric reroll examples for your own build.
