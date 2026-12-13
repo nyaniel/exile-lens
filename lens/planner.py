@@ -71,10 +71,37 @@ def guide_gear(doc, level):
         yield slot, "\n".join(["Rarity: RARE", "Guide " + lines[0], lines[0], "Implicits: 0", *mods])
 
 
-def convert(doc, level, gem_level, main, attribute, gear, early_points=None, act=None, only_main=False):
+def _add_items(root, doc, level, gear):
+    items = ET.SubElement(root, "Items", activeItemSet="1")
+    equipped = dict(guide_gear(doc, level))
+    worn = set()
+    for arg in gear:
+        slot, _, path = arg.partition("=")
+        if not path or slot not in SLOTS.values():
+            raise Problem("Use --gear 'Weapon 1=bow.txt' or another PoB equipment slot.")
+        equipped[slot] = parse_item(read_file(path, ITEM_LIMIT, "gear"))
+        worn.add(slot)
+    if not equipped:
+        raise Problem("No usable equipment. Add your own with --gear, especially for unique-only guides.")
+    for i, text in enumerate(equipped.values(), 1):
+        ET.SubElement(items, "Item", id=str(i)).text = text
+    chosen = ET.SubElement(items, "ItemSet", id="1", title="Guide estimate", weaponSet="1")
+    for i, slot in enumerate(equipped, 1):
+        entry = ET.SubElement(chosen, "Slot", name=slot, itemId=str(i))
+        if slot in worn:
+            entry.set("exileLensWorn", "true")
+
+
+def catalog():
     lookup = defaultdict(dict)
     for kind, key, *val in json.loads((ROOT / "build/catalog.json").read_text()):
         lookup[kind][key] = val
+    return lookup
+
+
+def convert(doc, level, gem_level, main, attribute, gear, early_points=None, act=None, only_main=False,
+            *, lookup=None, keep_items=None):
+    lookup = lookup or catalog()
     try:
         class_id, name, ascendancy = lookup["class"][doc["ascendancy"]]
         root = ET.Element("PathOfBuilding2")
@@ -127,24 +154,10 @@ def convert(doc, level, gem_level, main, attribute, gear, early_points=None, act
                 gem_id, title, maximum = lookup["gem"][gem["id"]]
                 ET.SubElement(group, "Gem", gemId=gem_id, nameSpec=title, quality="0", enabled="true",
                               level="1" if i else str(min(maximum, gem_level)))
-        items = ET.SubElement(root, "Items", activeItemSet="1")
-        equipped = dict(guide_gear(doc, level))
-        worn = set()
-        for arg in gear:
-            slot, _, path = arg.partition("=")
-            if not path or slot not in SLOTS.values():
-                raise Problem("Use --gear 'Weapon 1=bow.txt' or another PoB equipment slot.")
-            equipped[slot] = parse_item(read_file(path, ITEM_LIMIT, "gear"))
-            worn.add(slot)
-        if not equipped:
-            raise Problem("No usable equipment. Add your own with --gear, especially for unique-only guides.")
-        for i, text in enumerate(equipped.values(), 1):
-            ET.SubElement(items, "Item", id=str(i)).text = text
-        chosen = ET.SubElement(items, "ItemSet", id="1", title="Guide estimate", weaponSet="1")
-        for i, slot in enumerate(equipped, 1):
-            entry = ET.SubElement(chosen, "Slot", name=slot, itemId=str(i))
-            if slot in worn:
-                entry.set("exileLensWorn", "true")
+        if keep_items is not None:
+            root.append(keep_items)
+        else:
+            _add_items(root, doc, level, gear)
         if act:
             config = ET.SubElement(ET.SubElement(root, "Config", activeConfigSet="1"), "ConfigSet", id="1")
             ET.SubElement(config, "Input", name="resistancePenalty", number=str(-10 * (act - 1)))
@@ -262,13 +275,22 @@ def _edit_draft(path, edit, *, worker=None, expected=None):
         if root.find("Build").get("exileLensGuide") != "true" or len(root.findall("Items/ItemSet")) != 1:
             raise Problem("Only Exile Lens guide drafts support edits. Edit an imported build in PoB2.")
         info = engine.load()
-        edit(root, engine, info)
+        next_skill = edit(root, engine, info)
         ET.indent(root)
         with NamedTemporaryFile(dir=path.parent, delete=False) as out:
             tmp = Path(out.name)
             out.write(ET.tostring(root, encoding="utf-8", xml_declaration=True))
         updated = engine.load(source=tmp)
-        if updated["disabled"] or updated["skill"] != info["skill"]:
+        if next_skill:
+            # A planned level transition can change the primary skill. Resolve
+            # flexible travel nodes against the actual worn equipment in PoB.
+            xml = tmp.read_bytes()
+            adjusted = balance(xml, updated["before"], "int")
+            if xml != adjusted:
+                tmp.write_bytes(adjusted)
+                updated = engine.load(source=tmp)
+        if (updated["disabled"] or updated["skill"] != (next_skill or info["skill"])
+                or updated["class"] != info["class"] or (next_skill and not updated["before"].get("FullDPS", 0))):
             raise Problem("This change would disable or switch the main skill. Check it in PoB2.")
         if updated["level"] != int(root.find("Build").get("level")):
             raise Problem("PoB could not apply that level. Check the build in PoB2.")
@@ -287,7 +309,7 @@ def _edit_draft(path, edit, *, worker=None, expected=None):
 
 
 def set_level(path, level, *, relative=False, worker=None):
-    """Change the character level without guessing passives or gem levels."""
+    """Keep ordinary drafts intact. Explicitly linked guides advance with the level."""
     if type(level) is not int or not (level in (-1, 1) if relative else 1 <= level <= 100):
         raise Problem("Use your character level from 1 to 100.")
 
@@ -295,6 +317,9 @@ def set_level(path, level, *, relative=False, worker=None):
         target = info["level"] + level if relative else level
         if not 1 <= target <= 100:
             raise Problem(f"Your guide is already at level {info['level']}.")
+        if root.find("Build").get("exileLensProgress"):
+            from .progression import advance
+            return advance(path, root, target)
         root.find("Build").set("level", str(target))
 
     return _edit_draft(path, edit, worker=worker)

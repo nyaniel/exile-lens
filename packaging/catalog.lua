@@ -16,6 +16,12 @@ for _, node in pairs(tree.nodes) do
     if node.stringId and node.skill then
         add("node", node.stringId, node.skill, node.isAttribute or false, node.ascendancyName ~= nil)
     end
+    if node.skill then
+        local links = {}
+        for _, link in ipairs(node.connections or {}) do table.insert(links, link.id) end
+        add("links", node.skill, links)
+        for _, name in ipairs(node.classesStart or {}) do add("start", name, node.skill) end
+    end
 end
 for key, gem in pairs(dofile("Data/Gems.lua")) do
     if gem.gameId and gem.name then
@@ -23,6 +29,9 @@ for key, gem in pairs(dofile("Data/Gems.lua")) do
     end
 end
 for _, quest in ipairs(dofile("Data/QuestRewards.lua")) do
+    if quest.questPoints then
+        add("points", quest.Description..quest.Area..quest.Info, quest.Act, quest.AreaLevel, quest.questPoints)
+    end
     if quest.useConfig ~= false and quest.Stat then
         add("quest", "quest"..quest.Description..quest.Area..quest.Info, quest.Act, quest.AreaLevel)
     end

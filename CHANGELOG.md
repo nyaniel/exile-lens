@@ -1,3 +1,8 @@
+# Exile Lens 0.4.0 · 2026-12-13
+
+- Added optional on-demand Steam level tracking for the Infernalist Witch campaign guide. A linked profile advances its estimated skills, supports, passive path and act bonuses on gear checks. Recorded equipment stays intact.
+- Show the skills included in the damage estimate and keep the last validated draft when sync is unavailable. Other profiles continue to use manual levels.
+
 # Exile Lens 0.3.2 · 2026-12-13
 
 - Rechecking saved gear prioritizes the worn slot and shows zero change. A hypothetical second copy cannot win the comparison.

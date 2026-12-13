@@ -30,7 +30,7 @@ If you use an Exile Lens guide draft, do this once for each equipped item and ag
 
 Rechecking the saved item shows **Matches worn** with zero change. An exact match takes priority over the benefit of putting a second copy in another slot. If you already use a sceptre, another sceptre replaces it in the same hand. Your compatible focus or shield stays equipped. When changing which hand holds the sceptre, save the replacement in its old slot first.
 
-**When you level up**, tap **Shift+Back** once in PoE2. **Ctrl+Back** lowers the draft level by one. If the card says **Needs level**, set the draft to your actual character level. The card recalculates from the same item and enables saving when you meet the requirement. You can also set an exact level from a terminal with `exile-lens level 25`. These actions only change the default guide draft's character level. Gems, passives, quests and equipment stay as saved. Copied gear specifies the minimum level to equip it. Your character level never syncs automatically.
+**Manual leveling.** Tap **Shift+Back** to go up one level, **Ctrl+Back** to go down, or use `exile-lens level 25`. The current card recalculates. Ordinary drafts retain their skills, passives, quests and gear. Linked Witch guides also advance their estimated skills and passives. An item's required level is never used as your character level.
 
 Keyboard controls still work. **Ctrl+C** compares in PoE2. **Super+F4** saves the visible item and **Super+Shift+F4** saves it in the second slot. **Super+F3** dismisses the card. **Super+F2** manually checks the clipboard from any window.
 
@@ -70,7 +70,7 @@ install -m600 "/path/to/current.xml" ~/.config/exile-lens/build.xml
 exile-lens stats
 ```
 
-The default uses `$XDG_CONFIG_HOME/exile-lens/build.xml` if set. To follow a PoB save directly, supply `--build /absolute/path.xml` to every command, including dismiss and stop. Changes are picked up on the next manual check. Character levels and gear never sync from the game.
+The default uses `$XDG_CONFIG_HOME/exile-lens/build.xml` if set. To follow a PoB save directly, supply `--build /absolute/path.xml` to every command, including dismiss and stop. Changes are picked up on the next manual check. Equipment always comes from the profile and explicit saves. The optional Witch level reader is described below.
 
 **Starting with a guide** works too. A [Build Planner](https://www.pathofexile.com/developer/docs/game#buildplanner) `.build` or ZIP contains targets, often with only text hints for equipment. `plan` converts one variant into an editable PoB2 draft. This example uses a bow you copied into a local item text file. Choose a new output path.
 
@@ -107,7 +107,19 @@ exile-lens switch witch
 
 Run `exile-lens switch` to list the active class and saved alternatives. Use `exile-lens switch ranger` to return. The active file is always `build.xml`. Each switch stores the outgoing file with its current level and equipment, checks the requested profile in PoB and makes it active. The next item check uses the new class. The old comparison cannot save gear into the new draft.
 
-Keep one draft per class. Use ordinary files on the same filesystem. Switching refuses conflicting filenames, symlinks and ordinary PoB saves. If a weapon-granted skill would fall back to Punch at import, choose an available gem with `--main`. Changing levels does not switch skills or advance to a later guide stage.
+Keep one draft per class. Use ordinary files on the same filesystem. Switching refuses conflicting filenames, symlinks and ordinary PoB saves. If a weapon-granted skill would fall back to Punch at import, choose an available gem with `--main`. Only a linked leveling guide advances its estimated skills with the character level.
+
+### Follow the Witch minion guide
+
+The optional leveling mode supports the [Infernalist Witch leveling ZIP](https://mobalytics.gg/poe-2/builds/god-slayer-minions-mattjestic) with its first three campaign variants. Start with a Witch guide draft. The following command **opts into reading local level-up messages** and replaces the guide sections. Back up any hand-edited gems or passives first. Your equipped items and recorded slots are kept.
+
+```sh
+exile-lens follow "/path/to/witch-guide.zip" --client-log
+```
+
+- On setup and each manual comparison of the default profile, the app checks the latest 4 MiB of `~/.local/share/Steam/steamapps/common/Path of Exile 2/logs/Client.txt`. That file can contain chat. Only complete English Witch and Infernalist level-up lines are used. There is no background watcher. Initial setup needs one identifiable Witch. The first link uses the highest level observed for her, even if the draft had a higher manual level. Manual corrections last until the next higher logged level.
+- The overlay uses the guide's skills, supports and connected passive path. It estimates gem levels and quest rewards. It does not observe your actual sockets, minion counts, quest completion or tree. Check the [model and stage assumptions](docs/VERIFICATION.md#witch-guide-progression) if the numbers look off. The card lists the skills counted towards DPS. **Level sync paused** means it kept your last estimate.
+- Run `exile-lens follow --off` with the Witch active to remove the local link and freeze the last estimate. Profiles without a link and non-default builds do not use this feature.
 
 ## Bind in Hyprland
 

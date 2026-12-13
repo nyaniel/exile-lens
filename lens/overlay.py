@@ -182,6 +182,12 @@ class Overlay:
             self.card.append(self.label(save_hint([] if matching and len(slots) == 1 else slots,
                                                   self.thumb_buttons), "hint"))
         context = f"Lv {info['level']}  ·  {info['skill']}  ·  Set {info['weaponSet']}"
+        if info.get("guideSkills"):
+            short = {"Skeletal Arsonist": "Arsonist", "Raging Spirits": "Spirits", "Flame Wall": "Wall"}
+            context = f"Lv {info['level']}  ·  " + " + ".join(short.get(s, s) for s in info["guideSkills"])
+        source = "Guide estimate" if info["guide"] else "PoB2"
+        if info.get("followPaused"):
+            source = "Level sync paused"
         self.line(self.label(context, "muted", width=32),
-                  self.label("Guide estimate" if info["guide"] else "PoB2", "muted", 1))
+                  self.label(source, "warn" if info.get("followPaused") else "muted", 1))
         self.show()

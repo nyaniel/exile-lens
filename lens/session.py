@@ -189,7 +189,7 @@ class Session:
         self.view.message("Comparing gear", "Loading your build in Path of Building 2…")
 
     def calculate(self, packet, generation):
-        info = self.engine.load()
+        info = self.engine.gear_build() if packet.get("can_save") else self.engine.load()
         if packet["action"] == "show":
             digest = self.engine.digest
             raw = parse_item(packet["item"].encode())

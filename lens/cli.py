@@ -23,7 +23,7 @@ def amount(value):
 def parser():
     p = argparse.ArgumentParser(prog="exile-lens", description="Offline PoB2 gear comparisons for Wayland.",
                                 epilog="Unaffiliated with Grinding Gear Games. GPLv3 with terms in NOTICE.md.")
-    p.add_argument("--version", action="version", version=f"Exile Lens 0.3.2 · PoB2 {ENGINE_REV[:12]}")
+    p.add_argument("--version", action="version", version=f"Exile Lens 0.4.0 · PoB2 {ENGINE_REV[:12]}")
     commands = p.add_subparsers(dest="action", required=True)
     default = default_build()
     for action, help_text in [
@@ -62,6 +62,12 @@ def parser():
             cmd.add_argument("--currency", choices=["divine", "exalted", "chaos", "gold"], default="divine")
     switch = commands.add_parser("switch", help="List guide drafts or switch to a saved class, keeping each class's gear.")
     switch.set_defaults(build=default)
+    follow = commands.add_parser("follow", help="Advance the Witch minion guide on gear checks using local Steam Client.txt.")
+    follow.set_defaults(build=default)
+    follow.add_argument("archive", type=Path, nargs="?", help="Witch leveling guide ZIP with Act 1 and later stages.")
+    mode = follow.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--client-log", action="store_true", help="Link this guide to local Witch level messages.")
+    mode.add_argument("--off", action="store_true", help="Stop following this character and retain the last estimate.")
     switch.add_argument("profile", metavar="CLASS", nargs="?", help="Saved class name, for example witch.")
     remember = commands.add_parser("remember", help="Save the visible comparison as worn in the default draft.")
     remember.set_defaults(build=default)
@@ -147,6 +153,10 @@ def plan(args):
 def summary(info):
     print(f"PoB2 {ENGINE_REV[:12]} · {info['class']} {info['level']} · {info['skill']} · "
           f"weapon set {info['weaponSet']}" + (" · GUIDE ESTIMATE" if info["guide"] else ""))
+    if info.get("guideSkills"):
+        print("  Guide DPS · " + " + ".join(info["guideSkills"]))
+    if info.get("followPaused"):
+        print("  Level sync paused · Using the last saved guide estimate.")
 
 
 def display(info, result):
@@ -186,6 +196,12 @@ def run(args):
         raise Problem("Damage weight must be between 0 and 100.")
     if args.action == "plan":
         return plan(args)
+    if args.action == "follow":
+        from .progression import follow, unfollow
+        if bool(args.archive) != args.client_log:
+            raise Problem("Use follow guide.zip --client-log or follow --off.")
+        summary(follow(args.build, args.archive) if args.client_log else unfollow(args.build))
+        return
     if args.action == "switch":
         from .planner import switch
         active, saved = switch(args.build, args.profile)
@@ -202,8 +218,10 @@ def run(args):
         return
     if args.action == "level":
         from .planner import set_level
-        summary(set_level(args.build, args.level))
-        print("Kept your equipment, passives, gems and quest settings.")
+        info = set_level(args.build, args.level)
+        summary(info)
+        print("Updated the guide estimate and kept your gear." if info.get("guideSkills") else
+              "Kept your equipment, passives, gems and quest settings.")
         return
     if args.action == "record":
         from .planner import record
@@ -234,7 +252,7 @@ def run(args):
     item = item_file(args.file) if args.action == "check" else None
     engine = Engine(args.build)
     try:
-        info = engine.load()
+        info = engine.gear_build() if args.action in ("check", "rank") else engine.load()
         result = {"engine": ENGINE_REV, "build": info}
         if args.action == "check":
             result["item"] = compare(engine, info, item, args.damage_weight)

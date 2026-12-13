@@ -102,8 +102,12 @@ def parse_build(raw):
         draft = build.get("exileLensGuide") == "true"
         worn = [s.get("name") for s in sets[0].findall("Slot")
                 if s.get("exileLensWorn") == "true" and s.get("name") in slots]
+        counted = [g.find("Gem").get("nameSpec", "") for g in root.findall("Skills/SkillSet/Skill")
+                   if g.get("includeInFullDPS") == "true" and g.find("Gem") is not None]
         return {"xml": xml, "equipped": slots, "guide": draft or sets[0].get("title") == "Guide estimate",
-                "worn": worn, "draft": draft and len(items.findall("ItemSet")) == 1}
+                "worn": worn, "draft": draft and len(items.findall("ItemSet")) == 1,
+                "token": build.get("exileLensProgress"), "observed": int(build.get("exileLensLogLevel", "0")),
+                "counted": counted}
     except (ValueError, ElementTree.ParseError, KeyError, zlib.error, LookupError):
         raise Problem("Use a local PoB2 XML save or export code, up to 4 MiB.") from None
 
@@ -227,8 +231,23 @@ class Engine:
             raise Problem("Missing PoB worker. Run make first.") from None
         self.info = self._exchange({"xml": _pob_xml(request["xml"]), "equipped": request["equipped"]}, 30)
         self.info.update(guide=request["guide"], worn=request["worn"], draft=request["draft"])
+        self.progress_id, self.logged_level = request["token"], request["observed"]
+        if self.progress_id and self.info["draft"]:
+            self.info["guideSkills"] = request["counted"]
         self.digest = digest
         return self.info
+
+    def gear_build(self):
+        info = self.load()
+        if self.progress_id and self.build.absolute() == default_build().absolute():
+            from .progression import sync
+            try:
+                return sync(self, info)
+            except (OSError, Problem):
+                # A failed transition must not turn into a saved comparison
+                # against a half-built stage. Re-read the validated disk file.
+                return dict(self.load(), followPaused=True)
+        return info
 
     def compare(self, item, *, crafting=False):
         if not self.info:
